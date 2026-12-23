@@ -5,6 +5,9 @@
 #include "common.h"
 #include "miniaudio.h"
 #include "metadata.h"
+#include "audio_monitor.h"
+#include "strawberry_db.h"
+#include "strawberry_remote.h"
 #include "ui.h"
 #include "utils.h"
 #include <SDL3/SDL.h>
@@ -223,13 +226,127 @@ void play(const std::string& filepath, const std::vector<Track>* custom_playlist
     load_track(found);
 }
 
+void open_strawberry() {
+    stop();
+    release_cover();
+    s.playlist.clear();
+    s.current_track = {};
+    s.tags = {};
+    s.next_tags = {};
+    s.remote = true;
+    s.remote_serial = 0;
+    s.remote_art.clear();
+    s.active = true; s.fade_alpha = 0;
+    if (s.auto_sleep_minutes > 0) s.auto_sleep_remaining = s.auto_sleep_minutes * 60.0;
+    else s.auto_sleep_remaining = -1;
+    audio_monitor::start();
+}
+
+std::vector<UpNext> up_next(size_t max) {
+    std::vector<UpNext> out;
+    if (s.remote) {
+        auto st = strawberry_remote::snapshot();
+        std::lock_guard<std::mutex> l(strawberry_db::mutex);
+        auto& files = strawberry_db::data.music_files;
+        for (auto& e : st.up_next) {
+            if (out.size() >= max) break;
+            UpNext u;
+            u.remote_id = e.id;
+            u.title = e.title;
+            u.artist = e.artist;
+            auto it = files.find(e.url);
+            if (it != files.end()) {
+                if (u.title.empty() || u.title == e.url) u.title = it->second.title;
+                if (u.artist.empty()) u.artist = it->second.artist;
+            }
+            if (u.title.empty()) u.title = e.url;
+            out.push_back(std::move(u));
+        }
+        return out;
+    }
+    int n = (int)s.playlist.size();
+    for (int k = 1; k < n && out.size() < max; ++k) {
+        int i = (s.current_index + k) % n;
+        UpNext u;
+        u.local_index = i;
+        u.title = utils::get_track_name(s.playlist[i].name);
+        out.push_back(std::move(u));
+    }
+    return out;
+}
+
+void play_up_next(const UpNext& e) {
+    if (s.remote) { if (!e.remote_id.empty()) strawberry_remote::play_queue_entry(e.remote_id); return; }
+    if (e.local_index < 0 || e.local_index >= (int)s.playlist.size()) return;
+    s.current_index = e.local_index;
+    load_track(s.playlist[e.local_index]);
+}
+
+// Streamed (e.g. subsonic:) entries loaded by URL carry no tags in
+// Strawberry's playlist, so fill the gaps from its collection database.
+static void fill_from_collection(strawberry_remote::State& st) {
+    std::lock_guard<std::mutex> l(strawberry_db::mutex);
+    auto& files = strawberry_db::data.music_files;
+    auto it = files.find(st.url);
+    if (it == files.end()) return;
+    const auto& info = it->second;
+    if (st.title.empty() || st.title == st.url) st.title = info.title;
+    if (st.artist.empty()) st.artist = info.artist;
+    if (st.album.empty()) st.album = info.album;
+    if (st.length_us <= 0) st.length_us = (int64_t)(info.length_sec * 1e6);
+    if (st.art_path.empty()) st.art_path = info.art_path;
+}
+
+static void sync_remote() {
+    auto st = strawberry_remote::snapshot();
+    fill_from_collection(st);
+    // Strawberry makes the sound, so the visualizers read the system's output.
+    if (audio_monitor::latest(g_pcm)) {
+        g_pcm_sample_rate = audio_monitor::kSampleRate;
+        g_pcm_pos = std::max(0, (int)g_pcm.size() - 1536);
+    }
+    s.playing = st.status == "Playing" || st.status == "Paused";
+    s.paused = st.status != "Playing";
+    s.elapsed = st.position_us / 1e6;
+    s.duration = st.length_us / 1e6;
+    s.repeat_one = st.repeat_track;
+    if (st.track_serial != s.remote_serial) {
+        s.remote_serial = st.track_serial;
+        s.tags.title = st.title;
+        s.tags.artist = st.artist;
+        s.tags.album = st.album;
+        s.current_track = {st.title, st.url.rfind("file://", 0) == 0 ? st.url.substr(7) : ""};
+        for (auto& kv : s.marquees) { kv.second.offset = 0; kv.second.timer = 0; kv.second.phase = "pause_start"; }
+    }
+    // Strawberry fills in the cover after the track starts, so watch it separately.
+    if (st.art_path != s.remote_art) {
+        s.remote_art = st.art_path;
+        release_cover();
+        if (!st.art_path.empty()) {
+            if (SDL_Texture* tex = IMG_LoadTexture(g_app.renderer, st.art_path.c_str())) {
+                SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+                s.cover_art = tex;
+            }
+        }
+    }
+}
+
+void seek(double seconds) {
+    if (s.remote) { strawberry_remote::seek(seconds); return; }
+    if (!g_sound_loaded) return;
+    ma_sound_seek_to_second(&g_sound, (float)seconds);
+    s.elapsed = seconds;
+}
+
 void toggle_pause() {
+    if (s.remote) { strawberry_remote::play_pause(); return; }
     if (!g_sound_loaded) return;
     if (s.paused) { ma_sound_start(&g_sound); s.paused = false; }
     else          { ma_sound_stop(&g_sound);  s.paused = true; }
 }
 
 void next_track() {
+    if (s.remote) { strawberry_remote::next(); return; }
     if (s.playlist.empty()) return;
     int n = (int)s.playlist.size();
     int tries = 0;
@@ -243,6 +360,7 @@ void next_track() {
 }
 
 void prev_track() {
+    if (s.remote) { strawberry_remote::previous(); return; }
     if (s.playlist.empty()) return;
     if (s.elapsed > 3) { load_track(s.playlist[s.current_index]); return; }
     s.current_index = (s.current_index - 1 + (int)s.playlist.size()) % (int)s.playlist.size();
@@ -250,6 +368,13 @@ void prev_track() {
 }
 
 void close() {
+    // Leaving the now-playing screen doesn't stop Strawberry; the XMB keeps a
+    // "Now Playing" entry to come back to it.
+    if (s.remote) {
+        s.remote = false;
+        release_cover();
+        audio_monitor::stop();
+    }
     stop();
     s.active = false;
     s.current_track = {};
@@ -257,7 +382,10 @@ void close() {
     s.auto_sleep_remaining = -1;
 }
 
-void set_repeat_one(bool e) { s.repeat_one = e; }
+void set_repeat_one(bool e) {
+    s.repeat_one = e;
+    if (s.remote) strawberry_remote::set_repeat_track(e);
+}
 void set_auto_sleep_minutes(int m) {
     if (m < 0) m = 0;
     if (m > 30) m = 30;
@@ -274,8 +402,14 @@ void update(float dt) {
     if (s.fade_alpha < 1) s.fade_alpha = std::min(1.0f, s.fade_alpha + dt * 4);
     if (s.auto_sleep_remaining >= 0) {
         s.auto_sleep_remaining -= dt;
-        if (s.auto_sleep_remaining <= 0) { s.auto_sleep_remaining = -1; close(); return; }
+        if (s.auto_sleep_remaining <= 0) {
+            s.auto_sleep_remaining = -1;
+            if (s.remote && !s.paused) strawberry_remote::play_pause();
+            close();
+            return;
+        }
     }
+    if (s.remote) sync_remote();
     if (g_sound_loaded && s.playing && !s.paused) {
         float cur = 0;
         ma_sound_get_cursor_in_seconds(&g_sound, &cur);

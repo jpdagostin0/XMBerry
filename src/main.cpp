@@ -14,6 +14,8 @@
 #include "player.h"
 #include "render.h"
 #include "settings.h"
+#include "strawberry_db.h"
+#include "strawberry_remote.h"
 #include "settings_view.h"
 #include "system.h"
 #include "theme.h"
@@ -62,6 +64,8 @@ static void cleanup_stale_media_state() {
     history::prune_missing(valid);
 }
 
+static bool g_start_fullscreen = false;
+
 static bool init_window() {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -69,13 +73,19 @@ static bool init_window() {
     }
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
 
-    SDL_DisplayID dpy = SDL_GetPrimaryDisplay();
-    int w = 1280, h = 720;
-    if (dpy) {
-        const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(dpy);
-        if (m) { w = m->w; h = m->h; }
+    SDL_SetHint(SDL_HINT_APP_ID, "xmberry");
+
+    // Handhelds (KMSDRM, no compositor) get the whole screen; on a desktop it's
+    // a normal window. F11 toggles fullscreen either way.
+    const char* driver = SDL_GetCurrentVideoDriver();
+    bool fullscreen = g_start_fullscreen || (driver && std::string(driver) == "kmsdrm");
+    int w = 1280, h = 800;
+    if (fullscreen) {
+        if (SDL_DisplayID dpy = SDL_GetPrimaryDisplay()) {
+            if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(dpy)) { w = m->w; h = m->h; }
+        }
     }
-    g_app.window = SDL_CreateWindow("XMBerry", w, h, SDL_WINDOW_FULLSCREEN);
+    g_app.window = SDL_CreateWindow("XMBerry", w, h, fullscreen ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_RESIZABLE);
     if (!g_app.window) {
         std::fprintf(stderr, "Window create failed: %s\n", SDL_GetError());
         return false;
@@ -99,6 +109,7 @@ static void shutdown_window() {
 static void love_load() {
     std::srand((unsigned)SDL_GetTicksNS());
     assets::load();
+    strawberry_remote::start();
     background::init();
     music_player::init();
     music_view::init();
@@ -109,14 +120,12 @@ static void love_load() {
     bool has_existing_index = false;
     if (!force_reindex) has_existing_index = indexing::load();
 
-    std::string photo_dir = settings::get_option("photo_dir") ? settings::get_option("photo_dir")->str_value : "";
+    // Only music is browsed; photo and video indexing stay off.
+    const std::string photo_dir, video_dir;
     std::string music_dir = settings::get_option("music_dir") ? settings::get_option("music_dir")->str_value : "";
-    std::string video_dir = settings::get_option("video_dir") ? settings::get_option("video_dir")->str_value : "";
-    if (photo_dir.empty()) photo_dir = "/userdata/medias/photos";
     if (music_dir.empty()) music_dir = "/userdata/medias/music";
-    if (video_dir.empty()) video_dir = "/userdata/medias/videos";
 
-    // If /userdata/medias absent, fall back to ~/Music ~/Videos ~/Pictures
+    // If /userdata/medias absent, fall back to ~/Music
     auto path_exists = [](const std::string& p) {
         struct stat st; return ::stat(p.c_str(), &st) == 0;
     };
@@ -125,8 +134,6 @@ static void love_load() {
         if (home) {
             std::string h = home;
             if (path_exists(h + "/Music"))    music_dir = h + "/Music";
-            if (path_exists(h + "/Videos"))   video_dir = h + "/Videos";
-            if (path_exists(h + "/Pictures")) photo_dir = h + "/Pictures";
         }
     }
 
@@ -259,6 +266,22 @@ static void love_draw() {
     SDL_RenderPresent(g_app.renderer);
 }
 
+static void handle_mouse(SDL_Event& e) {
+    SDL_ConvertEventToRenderCoordinates(g_app.renderer, &e);
+    if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+        float dx = e.wheel.x, dy = e.wheel.y;
+        if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) { dx = -dx; dy = -dy; }
+        if (music_player::s.active) music_view::mouse_wheel(dy);
+        else if (!image_viewer::s.active) xmb::mouse_wheel(dx, dy);
+        return;
+    }
+    float x = e.button.x, y = e.button.y;
+    int b = e.button.button;
+    if (music_player::s.active) { music_view::mouse_click(x, y, b); return; }
+    if (image_viewer::s.active) { if (b == SDL_BUTTON_RIGHT) image_viewer::close(); return; }
+    xmb::mouse_click(x, y, b);
+}
+
 static void love_keypressed(const std::string& key) {
     if (music_player::s.active) { music_view::keypressed(key); return; }
     if (image_viewer::s.active) { image_view::keypressed(key); return; }
@@ -270,7 +293,7 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--help" || a == "-h") {
             std::printf(
-                "Usage: xmberry [--help] [--version]\n"
+                "Usage: xmberry [--fullscreen] [--help] [--version]\n"
                 "\n"
                 "XMB-inspired media suite for Linux handhelds.\n"
                 "Scans /userdata/medias by default. Override per-type via Settings.\n"
@@ -281,6 +304,7 @@ int main(int argc, char** argv) {
             );
             return 0;
         }
+        if (a == "--fullscreen" || a == "-f") { g_start_fullscreen = true; continue; }
         if (a == "--version" || a == "-v") {
             std::printf("xmberry v0.1\n");
             return 0;
@@ -309,14 +333,26 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 case SDL_EVENT_WINDOW_RESIZED:
                     SDL_GetWindowSizeInPixels(g_app.window, &g_app.screen_w, &g_app.screen_h);
+                    background::init();
                     break;
                 case SDL_EVENT_KEY_DOWN: {
                     if (e.key.repeat) break; // Ignore OS auto-repeat — our xmb::update has its own
+                    if (e.key.key == SDLK_Q && (e.key.mod & SDL_KMOD_CTRL)) { g_app.quit_requested = true; break; }
+                    if (e.key.key == SDLK_F11) {
+                        bool fs = SDL_GetWindowFlags(g_app.window) & SDL_WINDOW_FULLSCREEN;
+                        SDL_SetWindowFullscreen(g_app.window, !fs);
+                        break;
+                    }
                     std::string k = gamepad::keycode_to_logical(e.key.key);
+                    // Escape is "back", like B; quitting is Ctrl+Q or Settings > Quit.
+                    if (k == "escape") k = "b";
                     if (!k.empty()) love_keypressed(k);
-                    if (e.key.key == SDLK_ESCAPE) g_app.quit_requested = true;
                     break;
                 }
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                case SDL_EVENT_MOUSE_WHEEL:
+                    handle_mouse(e);
+                    break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
                     std::string k = gamepad::gamepad_button_to_logical((SDL_GamepadButton)e.gbutton.button);
                     if (!k.empty()) love_keypressed(k);
@@ -334,7 +370,8 @@ int main(int argc, char** argv) {
             bool empty_total;
             {
                 std::lock_guard<std::mutex> lock(indexing::data_mutex);
-                empty_total = indexing::data.music_files.empty() &&
+                empty_total = (indexing::data.music_files.empty() &&
+                               !(settings::music_from_strawberry() && strawberry_db::load())) &&
                               indexing::data.photos.empty() &&
                               indexing::data.videos.empty();
             }
@@ -360,6 +397,7 @@ int main(int argc, char** argv) {
     indexing::cancel_scan = true;
     indexing::wait_finish();
     music_player::close();
+    strawberry_remote::stop();
     assets::unload();
     TTF_Quit();
     gamepad::shutdown();

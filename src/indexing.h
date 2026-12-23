@@ -16,6 +16,8 @@ struct MusicFileInfo {
     std::string album_artist;
     int track_number = -1;
     int disc_number = -1;
+    double length_sec = 0;   // only known for Strawberry's collection
+    std::string art_path;    // only known for Strawberry's collection
 };
 
 struct AlbumEntry {

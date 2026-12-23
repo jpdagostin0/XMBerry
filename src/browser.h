@@ -18,6 +18,7 @@ struct File {
     std::string group_id;
     std::vector<std::string> tracks; // for shuffle_play from indexed tracks
     void* data = nullptr; // album/artist data ptr
+    std::string thumb;    // cover image path drawn instead of the icon
 };
 
 extern std::string base_dir;

@@ -88,6 +88,100 @@ static void cycle_current_option(int direction) {
     }
 }
 
+struct Transport {
+    float y, prev_x, play_x, next_x, options_x, repeat_x;
+    float bar_x, bar_y, bar_w;
+};
+
+static Transport transport(int w, int h) {
+    Transport t;
+    t.y = h - 42.0f;
+    t.prev_x = 40; t.play_x = 100; t.next_x = 160; t.options_x = 220; t.repeat_x = 272;
+    t.bar_w = w * 0.4f;
+    t.bar_x = w - t.bar_w - 30;
+    t.bar_y = h - 30.0f;
+    return t;
+}
+
+struct MenuBox { float x, y, w, h, row_h; };
+
+static MenuBox menu_box(int w, int h) {
+    MenuBox m;
+    m.w = 300; m.row_h = 44;
+    m.h = (float)cm.items.size() * m.row_h + 28;
+    m.x = w - m.w - 20;
+    m.y = transport(w, h).bar_y - m.h - 48;
+    return m;
+}
+
+// Two triangles and a bar: |<< for dir -1, >>| for dir 1.
+static void draw_skip_button(float cx, float cy, int dir, const Color& c) {
+    SDL_FColor fc{c.r, c.g, c.b, c.a};
+    float s = 11;
+    SDL_Vertex v[6];
+    for (int k = 0; k < 2; ++k) {
+        float base = cx + dir * (k * s - s);
+        v[k * 3 + 0] = {{base, cy - s}, fc, {0, 0}};
+        v[k * 3 + 1] = {{base, cy + s}, fc, {0, 0}};
+        v[k * 3 + 2] = {{base + dir * s, cy}, fc, {0, 0}};
+    }
+    SDL_RenderGeometry(g_app.renderer, nullptr, v, 6, nullptr, 0);
+    render::set_color(c);
+    render::rect_fill(dir > 0 ? cx + s : cx - s - 3, cy - s, 3, 2 * s);
+}
+
+// Up Next list under the track info. queue_focus is the highlighted row while
+// the list has keyboard focus (Down enters it), -1 otherwise.
+static int queue_focus = -1;
+static const float kQueueRowH = 36;
+static const float kQueueHeaderH = 40;
+
+static size_t queue_rows(int h, float top) {
+    float bottom = h - 110.0f; // keep clear of the transport row
+    return (size_t)std::max(0.0f, std::floor((bottom - top - kQueueHeaderH) / kQueueRowH));
+}
+
+static float queue_top() { return 60 + 120; }
+
+static void draw_up_next(float x, float y, float w, int h, float a) {
+    auto queue = music_player::up_next(queue_rows(h, y));
+    if (queue_focus >= (int)queue.size()) queue_focus = (int)queue.size() - 1;
+    if (queue.empty()) return;
+    Color hc{theme::text.r, theme::text.g, theme::text.b, 0.5f * a};
+    ui::draw_text(queue_focus >= 0 ? "Up Next  (A: play, B: back)" : "Up Next", x, y, assets::fonts.xs, hc);
+    for (size_t i = 0; i < queue.size(); ++i) {
+        float ry = y + kQueueHeaderH + i * kQueueRowH;
+        bool focused = (int)i == queue_focus;
+        if (focused) {
+            render::set_color(Color{theme::accent.r, theme::accent.g, theme::accent.b, 0.28f * a});
+            render::rect_fill_rounded(x - 10, ry - 4, w, kQueueRowH - 2, 8);
+        }
+        std::string line = queue[i].title + (queue[i].artist.empty() ? "" : "  -  " + queue[i].artist);
+        line = utils::truncate_text(line, assets::fonts.small, (int)(w - 20));
+        float alpha = (focused ? 1.0f : 0.6f - 0.04f * std::min<size_t>(i, 8)) * a;
+        ui::draw_text(line, x, ry, assets::fonts.small, Color{theme::text.r, theme::text.g, theme::text.b, alpha});
+    }
+}
+
+static bool queue_keypressed(const std::string& key) {
+    int h = g_app.screen_h;
+    auto queue = music_player::up_next(queue_rows(h, queue_top()));
+    if (queue_focus < 0) {
+        if (key == "down" && !queue.empty()) { queue_focus = 0; return true; }
+        return false;
+    }
+    if (queue.empty()) { queue_focus = -1; return false; }
+    if (key == "down") { queue_focus = std::min((int)queue.size() - 1, queue_focus + 1); return true; }
+    if (key == "up")   { queue_focus = queue_focus == 0 ? -1 : queue_focus - 1; return true; }
+    if (key == "a" || key == "return") {
+        music_player::play_up_next(queue[queue_focus]);
+        queue_focus = -1;
+        return true;
+    }
+    if (key == "b" || key == "backspace") { queue_focus = -1; return true; }
+    return false;
+}
+
 void init() {
     int info_w = (int)(g_app.screen_w * 0.65f);
     music_player::s.marquees["title"]  = ui::new_marquee(info_w);
@@ -135,18 +229,12 @@ void draw() {
     int w = g_app.screen_w, h = g_app.screen_h;
     float a = music_player::s.fade_alpha;
 
-    // Header
-    Color hc{theme::text.r, theme::text.g, theme::text.b, 0.7f * a};
-    ui::draw_text("XMBerry", 20, 10, assets::fonts.small, hc);
-
     if (!music_player::s.playlist.empty()) {
+        Color hc{theme::text.r, theme::text.g, theme::text.b, 0.7f * a};
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%d of %zu", music_player::s.current_index + 1, music_player::s.playlist.size());
         ui::draw_text_aligned(buf, 0, 10, w - 16, assets::fonts.small, hc, "right");
     }
-
-    render::set_color(Color{theme::text.r, theme::text.g, theme::text.b, 0.1f * a});
-    render::rect_fill(20, 40, w - 40, 1);
 
     // Album art panel
     float art_size = std::min((float)w, (float)h) * 0.3f;
@@ -209,16 +297,7 @@ void draw() {
     std::string album = !music_player::s.tags.album.empty() ? music_player::s.tags.album : "Unknown Album";
     if (mq.count("album")) ui::draw_marquee(mq["album"], album, info_x, info_y + 74, assets::fonts.album, alc, info_x, info_y + 74);
 
-    // Next track
-    if (music_player::s.playlist.size() > 1) {
-        int next_idx = (music_player::s.current_index + 1) % (int)music_player::s.playlist.size();
-        const auto& nt = music_player::s.playlist[next_idx];
-        std::string nt_title = !music_player::s.next_tags.title.empty()
-            ? music_player::s.next_tags.title : utils::get_track_name(nt.name);
-        std::string s = "Next: " + nt_title;
-        std::string disp = utils::truncate_text(s, assets::fonts.small, (int)(info_w * 0.8f));
-        ui::draw_text(disp, info_x, extra_y, assets::fonts.small, Color{theme::text.r, theme::text.g, theme::text.b, 0.4f * a});
-    }
+    draw_up_next(info_x, extra_y, info_w, h, a);
 
     std::string ext = utils::get_extension(music_player::s.current_track.path);
     if (!ext.empty()) {
@@ -228,28 +307,35 @@ void draw() {
             Color{theme::text.r, theme::text.g, theme::text.b, 0.3f * a}, "right");
     }
 
+    const Transport tp = transport(w, h);
+    Color bc{theme::text.r, theme::text.g, theme::text.b, 0.8f * a};
+    draw_skip_button(tp.prev_x, tp.y, -1, bc);
     SDL_Texture* status_icon = music_player::s.paused ? assets::get_image("pause") : assets::get_image("play");
-    ui::draw_icon(status_icon, 48, h - 42, 48, theme::text, 0.8f * a);
+    ui::draw_icon(status_icon, tp.play_x, tp.y, 48, theme::text, 0.8f * a);
+    draw_skip_button(tp.next_x, tp.y, 1, bc);
+    ui::draw_icon(assets::get_image("option"), tp.options_x, tp.y, 32, theme::text, 0.6f * a);
 
     if (buttons_locked && assets::get_image("lock")) {
         ui::draw_icon(assets::get_image("lock"), 48, h - 100, 48, theme::text, 0.95f * a);
     }
     if (music_player::s.repeat_one && assets::get_image("repeat_one")) {
-        ui::draw_icon(assets::get_image("repeat_one"), 100, h - 42, 36, theme::text, 0.8f * a);
+        ui::draw_icon(assets::get_image("repeat_one"), tp.repeat_x, tp.y, 36, theme::text, 0.8f * a);
     }
 
     // Progress bar
-    float bar_w = w * 0.4f, bar_h = 4;
-    float bar_x = w - bar_w - 30, bar_y = h - 30;
+    float bar_w = tp.bar_w, bar_h = 4;
+    float bar_x = tp.bar_x, bar_y = tp.bar_y;
     float progress = (music_player::s.duration > 0) ? (float)(music_player::s.elapsed / music_player::s.duration) : 0.0f;
 
-    ui::draw_text(utils::format_time(music_player::s.elapsed),
-        bar_x + bar_w - 140, bar_y - 34, assets::fonts.time_elapsed,
-        Color{theme::text.r, theme::text.g, theme::text.b, 0.9f * a});
-
-    ui::draw_text_aligned("/ " + utils::format_time(music_player::s.duration),
-        0, bar_y - 30, (int)(bar_x + bar_w), assets::fonts.time_dur,
-        Color{theme::text.r, theme::text.g, theme::text.b, 0.9f * a}, "right");
+    // Right-aligned "elapsed / duration", measured so long times can't overlap.
+    std::string elapsed_text = utils::format_time(music_player::s.elapsed);
+    std::string dur_text = "/ " + utils::format_time(music_player::s.duration);
+    float right = bar_x + bar_w;
+    float dur_w = (float)ui::text_width(assets::fonts.time_dur, dur_text);
+    float el_w = (float)ui::text_width(assets::fonts.time_elapsed, elapsed_text);
+    Color time_c{theme::text.r, theme::text.g, theme::text.b, 0.9f * a};
+    ui::draw_text(dur_text, right - dur_w, bar_y - 30, assets::fonts.time_dur, time_c);
+    ui::draw_text(elapsed_text, right - dur_w - 10 - el_w, bar_y - 34, assets::fonts.time_elapsed, time_c);
 
     ui::draw_progress_bar(bar_x, bar_y, bar_w, bar_h, progress,
         Color{0.55f, 0.65f, 1.0f, 0.9f * a},
@@ -260,10 +346,11 @@ void draw() {
     else           cm.alpha = std::max(0.0f, cm.alpha - 0.2f);
 
     if (cm.alpha > 0) {
-        float menu_w = 300, row_h = 44;
-        float menu_h = ((float)cm.items.size() * row_h) + 28;
-        float menu_x = w - menu_w - 20;
-        float menu_y = bar_y - menu_h - 48;
+        const MenuBox mb = menu_box(w, h);
+        float menu_w = mb.w, row_h = mb.row_h;
+        float menu_h = mb.h;
+        float menu_x = mb.x;
+        float menu_y = mb.y;
 
         render::set_color(Color{0.05f, 0.05f, 0.08f, 0.92f * cm.alpha});
         render::rect_fill_rounded(menu_x, menu_y, menu_w, menu_h, 14);
@@ -301,6 +388,58 @@ void draw() {
     }
 }
 
+bool mouse_click(float x, float y, int button) {
+    if (!music_player::s.active) return false;
+    if (button == SDL_BUTTON_RIGHT) return keypressed("b");
+    if (button == SDL_BUTTON_MIDDLE) return keypressed("x");
+    if (button != SDL_BUTTON_LEFT) return true;
+
+    bool was_sleeping = display_sleeping;
+    register_user_input();
+    if (was_sleeping || buttons_locked) return true;
+
+    int w = g_app.screen_w, h = g_app.screen_h;
+    if (cm.active) {
+        const MenuBox mb = menu_box(w, h);
+        if (x < mb.x || x > mb.x + mb.w || y < mb.y || y > mb.y + mb.h) { cm.active = false; return true; }
+        int i = (int)std::floor((y - mb.y - 10) / mb.row_h);
+        if (i >= 0 && i < (int)cm.items.size()) {
+            cm.selected_idx = i + 1;
+            cycle_current_option(1);
+        }
+        return true;
+    }
+
+    {
+        float info_x = w * 0.3f, top = queue_top();
+        auto queue = music_player::up_next(queue_rows(h, top));
+        if (x >= info_x - 10 && x <= info_x + w * 0.65f && y >= top + kQueueHeaderH - 4) {
+            int i = (int)std::floor((y - top - kQueueHeaderH + 4) / kQueueRowH);
+            if (i >= 0 && i < (int)queue.size()) { music_player::play_up_next(queue[i]); queue_focus = -1; return true; }
+        }
+    }
+    const Transport tp = transport(w, h);
+    auto near = [&](float bx) { return std::hypot(x - bx, y - tp.y) <= 28; };
+    if (near(tp.prev_x))    { music_player::prev_track(); return true; }
+    if (near(tp.play_x))    { music_player::toggle_pause(); return true; }
+    if (near(tp.next_x))    { music_player::next_track(); return true; }
+    if (near(tp.options_x)) { cm.active = true; return true; }
+    if (x >= tp.bar_x && x <= tp.bar_x + tp.bar_w && std::fabs(y - tp.bar_y) <= 14 && music_player::s.duration > 0) {
+        music_player::seek((x - tp.bar_x) / tp.bar_w * music_player::s.duration);
+        return true;
+    }
+    return true;
+}
+
+bool mouse_wheel(float dy) {
+    if (!music_player::s.active) return false;
+    if (cm.active || queue_focus >= 0) {
+        if (dy > 0) keypressed("up");
+        else if (dy < 0) keypressed("down");
+    }
+    return true;
+}
+
 bool keypressed(const std::string& key) {
     if (!music_player::s.active) return false;
 
@@ -327,6 +466,7 @@ bool keypressed(const std::string& key) {
         if (key == "b" || key == "backspace" || key == "x") { cm.active = false; return true; }
     }
 
+    if (queue_keypressed(key)) return true;
     if (key == "a" || key == "return") { music_player::toggle_pause(); return true; }
     if (key == "x") { cm.active = true; return true; }
     if (key == "right") { music_player::next_track(); return true; }

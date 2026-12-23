@@ -30,6 +30,14 @@ extern ContextMenu context_menu;
 extern bool help_overlay_active;
 extern float help_overlay_alpha;
 
+// Screen positions shared by the renderer and mouse hit-testing.
+struct Layout {
+    float cat_base_x, cat_y, cat_step;
+    float list_x, list_base_y, fade_top;
+    int item_h;
+};
+Layout layout();
+
 bool in_submenu();
 void go_back();
 void refresh_items();
@@ -37,5 +45,8 @@ void refresh_browser(const std::string& slide_dir = "");
 bool navigate(const std::string& dir);
 void update(float dt);
 void keypressed(const std::string& key);
+
+void mouse_click(float x, float y, int button);
+void mouse_wheel(float dx, float dy);
 
 } // namespace xmb

@@ -56,13 +56,14 @@ static SDL_Texture* load_thumb(const std::string& path) {
 void draw() {
     int sw = g_app.screen_w, sh = g_app.screen_h;
     auto& cats = categories::list();
-    float cat_base_x = sw * 0.25f;
-    float cat_y = sh * 0.25f;
+    const xmb::Layout L = xmb::layout();
+    float cat_base_x = L.cat_base_x;
+    float cat_y = L.cat_y;
 
     // Category bar
     render::push_translate(cat_base_x + xmb::category_scroll_x, cat_y);
     for (size_t i = 0; i < cats.size(); ++i) {
-        float x = (float)i * (theme::icon_size + theme::icon_spacing);
+        float x = (float)i * L.cat_step;
         bool focused = ((int)i + 1 == xmb::current_category_idx);
         SDL_Texture* img = assets::get_image("cat_" + cats[i].id);
         if (!img) continue;
@@ -98,15 +99,15 @@ void draw() {
     }
 
     // Item list
-    float list_x = cat_base_x + 32;
-    float list_base_y = cat_y + theme::icon_size + 75;
-    float fade_top = cat_y + theme::icon_size / 2.0f + 50;
+    float list_x = L.list_x;
+    float list_base_y = L.list_base_y;
+    float fade_top = L.fade_top;
     float fade_range = 100;
 
     render::set_clip(0, (int)(fade_top - 20), sw, sh - (int)(fade_top - 20));
     render::push_translate(list_x + xmb::list_slide_x, list_base_y + xmb::item_scroll_y);
 
-    int item_h = 75;
+    int item_h = L.item_h;
     int first = std::max(1, (int)(-xmb::item_scroll_y / item_h) - 2);
     int last  = std::min((int)browser::files.size(), first + (int)std::ceil(sh / (float)item_h) + 4);
 
@@ -163,6 +164,9 @@ void draw() {
                     ? assets::get_image("track") : assets::get_image("file_music");
             } else icon = assets::get_image("file");
         }
+
+        // Tracks from Strawberry's collection carry their album cover.
+        if (!thumb && !it.thumb.empty()) thumb = load_thumb(it.thumb);
 
         if (focused) {
             ui::draw_glow_icon(icon, -36, y + 14, 48, theme::text, final_alpha, &theme::text, thumb);

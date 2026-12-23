@@ -42,6 +42,9 @@ Option* get_option(const std::string& id);
 void request_reindex_on_restart();
 bool consume_reindex_request();
 
+// Music category browses Strawberry's collection and plays through it.
+bool music_from_strawberry();
+
 bool in_submenu();
 void go_back();
 void enter_group(const std::string& id);

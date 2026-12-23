@@ -11,6 +11,8 @@
 #include "player.h"
 #include "settings.h"
 #include "settings_view.h"
+#include "strawberry_db.h"
+#include "strawberry_remote.h"
 #include "theme.h"
 #include "ui.h"
 #include "utils.h"
@@ -22,7 +24,7 @@
 
 namespace xmb {
 
-int current_category_idx = 3; // Music (1-based) — matches Lua default 3
+int current_category_idx = 2; // Music (1-based)
 int current_item_idx = 1;
 float category_scroll_x = 0, target_category_scroll_x = 0;
 float item_scroll_y = 0, target_item_scroll_y = 0;
@@ -57,6 +59,55 @@ static const std::string& current_filter() {
     auto& cats = categories::list();
     if (current_category_idx < 1 || current_category_idx > (int)cats.size()) return none;
     return cats[current_category_idx - 1].filter;
+}
+
+static bool strawberry_music() { return settings::music_from_strawberry(); }
+
+// The music views browse either the local index or Strawberry's collection;
+// both use the same data shape.
+static indexing::Data& music_data() {
+    return strawberry_music() ? strawberry_db::data : indexing::data;
+}
+static std::mutex& music_mutex() {
+    return strawberry_music() ? strawberry_db::mutex : indexing::data_mutex;
+}
+
+static void strawberry_root_items(std::vector<browser::File>& files) {
+    if (!strawberry_db::load()) {
+        browser::File f; f.type = "info_text";
+        f.name = "Strawberry collection not found: " + strawberry_db::db_path();
+        files.push_back(f);
+        return;
+    }
+    auto st = strawberry_remote::snapshot();
+    if (st.connected && st.status != "Stopped" && !st.title.empty()) {
+        browser::File np; np.name = "Now Playing"; np.type = "sb_now_playing"; np.icon = "play";
+        np.description = st.title + (st.artist.empty() ? "" : " - " + st.artist);
+        files.push_back(np);
+    }
+    size_t n_tracks, n_albums, n_artists, n_playlists;
+    std::vector<std::string> all;
+    {
+        std::lock_guard<std::mutex> l(strawberry_db::mutex);
+        n_tracks = strawberry_db::data.music_files.size();
+        n_albums = strawberry_db::data.music_albums.size();
+        n_artists = strawberry_db::data.music_artists.size();
+        n_playlists = strawberry_db::playlists.size();
+        for (auto& kv : strawberry_db::data.music_artists)
+            all.insert(all.end(), kv.second.tracks.begin(), kv.second.tracks.end());
+    }
+    browser::File a; a.name = "Albums"; a.type = "view_trigger"; a.target_view = "music_albums"; a.icon = "albums";
+    a.description = std::to_string(n_albums) + " albums";
+    files.push_back(a);
+    browser::File b; b.name = "Artists"; b.type = "view_trigger"; b.target_view = "music_artists"; b.icon = "mic";
+    b.description = std::to_string(n_artists) + " artists";
+    files.push_back(b);
+    browser::File p; p.name = "Playlists"; p.type = "view_trigger"; p.target_view = "sb_playlists"; p.icon = "folder_music";
+    p.description = std::to_string(n_playlists) + " playlists";
+    files.push_back(p);
+    browser::File s; s.name = "Shuffle All"; s.type = "shuffle_play"; s.icon = "shuffle"; s.tracks = std::move(all);
+    s.description = std::to_string(n_tracks) + " tracks";
+    files.push_back(s);
 }
 
 static int count_media_in_dir(const std::string& dir, const std::string& kind) {
@@ -146,6 +197,12 @@ static void apply_context_action(const std::string& action_id) {
         if (auto* o = settings::get_option("custom_bg")) o->value = 1;
         settings::apply();
         settings::save();
+    } else if (action_id == "play_next") {
+        strawberry_remote::play_next(context_menu.target_path);
+        ui::show_toast("Playing next", "play", "bottom_right");
+    } else if (action_id == "add_queue") {
+        strawberry_remote::add_to_queue(context_menu.target_path);
+        ui::show_toast("Added to queue", "play", "bottom_right");
     } else if (action_id == "toggle_watched" && !context_menu.target_path.empty()) {
         video_manager::toggle_watched(context_menu.target_path);
     }
@@ -166,7 +223,7 @@ void refresh_items() {
     auto& cat = cats[current_category_idx - 1];
     browser::set_files({});
 
-    if ((cat.id == "music" || cat.id == "video" || cat.id == "photo") && cat.path.empty()) {
+    if ((cat.id == "video" || cat.id == "photo" || (cat.id == "music" && !strawberry_music())) && cat.path.empty()) {
         browser::File f; f.name = "Media directory not set. Please set directory from Settings."; f.type = "info_text";
         browser::set_files({f});
         return;
@@ -175,7 +232,16 @@ void refresh_items() {
     auto& files = browser::files;
 
     if (cat.id == "music") {
-        if (view_type == "category_root") {
+        if (view_type == "category_root" && strawberry_music()) {
+            strawberry_root_items(files);
+        } else if (view_type == "sb_playlists") {
+            std::lock_guard<std::mutex> l(strawberry_db::mutex);
+            for (auto& pl : strawberry_db::playlists) {
+                browser::File f; f.name = pl.name; f.type = "sb_playlist"; f.icon = "file_music";
+                f.description = std::to_string(pl.track_count) + " tracks";
+                files.push_back(f);
+            }
+        } else if (view_type == "category_root") {
             browser::File a; a.name = "Albums"; a.type = "view_trigger"; a.target_view = "music_albums"; a.icon = "albums";
             files.push_back(a);
             browser::File b; b.name = "Artists"; b.type = "view_trigger"; b.target_view = "music_artists"; b.icon = "mic";
@@ -187,8 +253,8 @@ void refresh_items() {
             files.push_back(c);
             browser::set_state(cat.path, cat.path, cat.filter);
         } else if (view_type == "music_albums") {
-            std::lock_guard<std::mutex> l(indexing::data_mutex);
-            for (auto& kv : indexing::data.music_albums) {
+            std::lock_guard<std::mutex> l(music_mutex());
+            for (auto& kv : music_data().music_albums) {
                 browser::File f;
                 f.name = kv.second.name;
                 f.type = "album";
@@ -207,8 +273,8 @@ void refresh_items() {
                 return da < db;
             });
         } else if (view_type == "music_artists") {
-            std::lock_guard<std::mutex> l(indexing::data_mutex);
-            for (auto& kv : indexing::data.music_artists) {
+            std::lock_guard<std::mutex> l(music_mutex());
+            for (auto& kv : music_data().music_artists) {
                 browser::File f;
                 f.name = kv.first;
                 f.type = "artist";
@@ -234,11 +300,16 @@ void refresh_items() {
             }
             browser::File sp; sp.name = "Shuffle Play"; sp.type = "shuffle_play"; sp.icon = "shuffle"; sp.tracks = tracks;
             files.push_back(sp);
-            std::lock_guard<std::mutex> l(indexing::data_mutex);
+            std::lock_guard<std::mutex> l(music_mutex());
+            auto& music_files = music_data().music_files;
             for (auto& path : tracks) {
                 browser::File f; f.path = path; f.type = "file";
-                auto it = indexing::data.music_files.find(path);
-                f.name = (it != indexing::data.music_files.end() && !it->second.title.empty()) ? it->second.title : "Unknown";
+                auto it = music_files.find(path);
+                f.name = (it != music_files.end() && !it->second.title.empty()) ? it->second.title : "Unknown";
+                if (view_type == "artist_tracks" && it != music_files.end()) f.description = it->second.album;
+                if (it != music_files.end()) f.thumb = it->second.art_path;
+                if (f.thumb.empty() && view_type == "album_tracks" && view_data)
+                    f.thumb = ((indexing::AlbumEntry*)view_data)->thumb_path;
                 files.push_back(f);
             }
         } else if (view_type == "browser") {
@@ -338,7 +409,7 @@ void refresh_browser(const std::string& slide_dir) {
         view_type = "browser";
     view_data = nullptr;
 
-    if ((cat.id == "music" || cat.id == "video" || cat.id == "photo") && cat.path.empty()) {
+    if ((cat.id == "video" || cat.id == "photo" || (cat.id == "music" && !strawberry_music())) && cat.path.empty()) {
         browser::File f; f.name = "Media directory not set. Please set directory from Settings."; f.type = "info_text";
         browser::set_files({f});
     } else {
@@ -375,7 +446,7 @@ void go_back() {
         settings::go_back();
         refresh_settings_items(false);
         current_item_idx = std::min(prev_idx, (int)browser::files.size());
-    } else if (!cat.path.empty()) {
+    } else if (!cat.path.empty() || cat.id == "music") {
         if (view_type != "browser") {
             if (view_type == "album_tracks") view_type = "music_albums";
             else if (view_type == "artist_tracks") view_type = "music_artists";
@@ -465,7 +536,24 @@ bool navigate(const std::string& dir) {
     return moved;
 }
 
+// The music root lists "Now Playing" only while Strawberry plays something, so
+// rebuild it when coming back from the now-playing screen.
+static void refresh_strawberry_root_after_player() {
+    if (music_player::s.active || !strawberry_music() || view_type != "category_root"
+        || categories::list()[current_category_idx - 1].id != "music") return;
+    auto st = strawberry_remote::snapshot();
+    bool playing = st.connected && st.status != "Stopped" && !st.title.empty();
+    bool listed = !browser::files.empty() && browser::files[0].type == "sb_now_playing";
+    std::string desc = playing ? st.title + (st.artist.empty() ? "" : " - " + st.artist) : "";
+    if (playing == listed && (!listed || browser::files[0].description == desc)) return;
+    // Keep the same row selected when the entry appears or disappears above it.
+    int shift = (playing ? 1 : 0) - (listed ? 1 : 0);
+    refresh_items();
+    current_item_idx = std::max(1, std::min(current_item_idx + shift, (int)browser::files.size()));
+}
+
 void update(float dt) {
+    refresh_strawberry_root_after_player();
     if (context_menu.active) context_menu.alpha = std::min(1.0f, context_menu.alpha + dt * 10);
     else                     context_menu.alpha = std::max(0.0f, context_menu.alpha - dt * 10);
     if (help_overlay_active) help_overlay_alpha = std::min(1.0f, help_overlay_alpha + dt * 10);
@@ -588,6 +676,16 @@ static void activate_file(const browser::File& selected) {
     if (cat.id == "video") {
         bool is_resume = (view_type == "video_resume");
         player::play_video(selected.path, is_resume);
+    } else if (cat.id == "music" && strawberry_music()) {
+        std::vector<std::string> urls;
+        int index = 0;
+        for (auto& it : browser::files) {
+            if (it.type != "file") continue;
+            if (it.path == selected.path) index = (int)urls.size();
+            urls.push_back(it.path);
+        }
+        strawberry_remote::play_urls(std::move(urls), index);
+        music_player::open_strawberry();
     } else if (cat.id == "music") {
         std::vector<music_player::Track> playlist;
         for (auto& it : browser::files) {
@@ -662,6 +760,14 @@ static void activate_settings_group(const browser::File& selected) {
 }
 
 static void shuffle_play_handler(const browser::File& selected) {
+    if (strawberry_music() && categories::list()[current_category_idx - 1].id == "music") {
+        std::vector<std::string> urls = selected.tracks;
+        if (urls.empty()) return;
+        std::shuffle(urls.begin(), urls.end(), std::mt19937{std::random_device{}()});
+        strawberry_remote::play_urls(std::move(urls), 0);
+        music_player::open_strawberry();
+        return;
+    }
     std::vector<music_player::Track> playlist;
     if (!selected.tracks.empty()) {
         std::lock_guard<std::mutex> l(indexing::data_mutex);
@@ -757,6 +863,11 @@ void keypressed(const std::string& key) {
         else if (sel.type == "shuffle_play")         shuffle_play_handler(sel);
         else if (sel.type == "video_play_all")       video_play_all_handler(false);
         else if (sel.type == "video_shuffle_play")   video_play_all_handler(true);
+        else if (sel.type == "sb_now_playing")       music_player::open_strawberry();
+        else if (sel.type == "sb_playlist") {
+            strawberry_remote::play_playlist(sel.name);
+            music_player::open_strawberry();
+        }
         return;
     }
 
@@ -770,7 +881,10 @@ void keypressed(const std::string& key) {
         const auto& sel = browser::files[current_item_idx - 1];
         auto& cats = categories::list();
         const auto& cat = cats[current_category_idx - 1];
-        if (sel.type == "file" && (cat.id == "photo" || cat.id == "folder") && is_in_filter(sel.path, "photo")) {
+        if (sel.type == "file" && cat.id == "music" && strawberry_music()) {
+            open_context_menu("Queue", {{"play_next", "Play Next"}, {"add_queue", "Add to Queue"}}, sel.path);
+            if (settings::keytone_enabled) assets::play_sfx("nav");
+        } else if (sel.type == "file" && (cat.id == "photo" || cat.id == "folder") && is_in_filter(sel.path, "photo")) {
             open_photo_context_menu(sel.path);
             if (settings::keytone_enabled) assets::play_sfx("nav");
         } else if (sel.type == "file" && (cat.id == "video" || cat.id == "folder")) {

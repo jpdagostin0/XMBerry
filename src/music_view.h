@@ -13,5 +13,7 @@ bool is_display_sleeping();
 void update(float dt);
 void draw();
 bool keypressed(const std::string& key);
+bool mouse_click(float x, float y, int button);
+bool mouse_wheel(float dy);
 
 } // namespace music_view

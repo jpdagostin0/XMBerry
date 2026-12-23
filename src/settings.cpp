@@ -32,16 +32,14 @@ std::vector<Option> options = {
     {"blur_wallpaper",              "Blur Wallpaper",                 OptType::Choice, "theme_settings", {"No","Yes"}, 1, "", ""},
     {"tint_wallpaper",              "Tint Wallpaper to Theme Color",  OptType::Choice, "theme_settings", {"No","Yes"}, 1, "", ""},
     {"wallpaper_brightness",        "Wallpaper Brightness",           OptType::Choice, "theme_settings", {"No Change","Brighter","Darker"}, 1, "", ""},
-    {"photo_dir",                   "Photo Directory",                OptType::Path,   "media_dirs", {}, 0, "/userdata/medias/photos", ""},
     {"music_dir",                   "Music Directory",                OptType::Path,   "media_dirs", {}, 0, "/userdata/medias/music",  ""},
-    {"video_dir",                   "Video Directory",                OptType::Path,   "media_dirs", {}, 0, "/userdata/medias/videos", ""},
     {"reindex_media",               "Reindex Media and Restart App",  OptType::Action, "media_dirs", {}, 0, "", "repeat"},
+    {"music_source",                "Music Source",                   OptType::Choice, "general", {"Strawberry","Local Files"}, 1, "", ""},
     {"keytone",                     "Key Tone",                       OptType::Choice, "general", {"On","Off"}, 1, "", ""},
     {"vol_bright_control",          "Volume & Brightness Control",    OptType::Choice, "general", {"Show","Hide"}, 1, "", ""},
     {"force_reindex_once",          "Force Reindex Once",             OptType::Flag,   "internal", {}, 0, "", ""},
     {"display_sleep",               "Auto Display Sleep (Music)",     OptType::Choice, "general", {"Off","5s","10s","15s","30s","1m","3m"}, 1, "", ""},
     {"show_controls",               "Show Controls",                  OptType::Action, "general", {}, 0, "", ""},
-    {"clear_history",               "Clear Watch History",            OptType::Action, "general", {}, 0, "", ""},
     {"restore_default_wallpaper",   "Restore Default Wallpaper",      OptType::Action, "general", {}, 0, "", ""},
     {"version",                     "Version",                        OptType::Info,   "about",   {}, 0, "v0.1", ""},
     {"website",                     "Website",                        OptType::Info,   "about",   {}, 0, "github.com/jpdagostin0/XMBerry", ""},
@@ -104,9 +102,7 @@ void apply() {
             }
         }
     };
-    set_cat_path("photo", get_option("photo_dir"));
     set_cat_path("music", get_option("music_dir"));
-    set_cat_path("video", get_option("video_dir"));
 
     if (auto* o = get_option("keytone"))            keytone_enabled    = (o->value == 1);
     if (auto* o = get_option("vol_bright_control")) vol_bright_enabled = (o->value == 1);
@@ -132,6 +128,11 @@ bool consume_reindex_request() {
         if (o->value == 1) { o->value = 0; save(); return true; }
     }
     return false;
+}
+
+bool music_from_strawberry() {
+    auto* o = get_option("music_source");
+    return !o || o->value == 1;
 }
 
 bool in_submenu() { return !current_group.empty(); }

@@ -1,5 +1,6 @@
 #pragma once
 #include "ui.h"
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -32,14 +33,30 @@ struct State {
     std::unordered_map<std::string, ui::Marquee> marquees;
     Tags tags;
     Tags next_tags;
+    bool remote = false; // showing Strawberry's playback instead of our own
+    uint64_t remote_serial = 0;
+    std::string remote_art;
 };
 
 extern State s;
 
 void init();
 void play(const std::string& filepath, const std::vector<Track>* custom_playlist = nullptr);
+// Show the now-playing screen for Strawberry; controls go to Strawberry.
+void open_strawberry();
+
+struct UpNext {
+    std::string title;
+    std::string artist;
+    std::string remote_id; // Strawberry entry, or empty for our own playlist
+    int local_index = -1;
+};
+// Tracks after the current one, at most `max`.
+std::vector<UpNext> up_next(size_t max);
+void play_up_next(const UpNext& entry);
 void stop();
 void toggle_pause();
+void seek(double seconds);
 void next_track();
 void prev_track();
 void close();
