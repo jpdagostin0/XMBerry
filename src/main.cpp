@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
         }
         if (a == "--fullscreen" || a == "-f") { g_start_fullscreen = true; continue; }
         if (a == "--version" || a == "-v") {
-            std::printf("xmberry v0.1\n");
+            std::printf("xmberry v0.1.0\n");
             return 0;
         }
     }

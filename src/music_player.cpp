@@ -13,6 +13,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
 #include <algorithm>
+#include <list>
+#include <unordered_map>
 #include <cstring>
 
 namespace music_player {
@@ -95,8 +97,41 @@ void stop() {
     g_pcm.clear(); g_pcm_stereo.clear(); g_pcm_pos = 0;
 }
 
+// Covers shown for Strawberry tracks are kept in a small LRU cache, so a cover
+// appears the moment a track is picked and album changes don't reload files.
+static std::unordered_map<std::string, SDL_Texture*> g_cover_cache;
+static std::list<std::string> g_cover_lru; // front = most recent
+static const size_t kCoverCacheMax = 32;
+static bool g_cover_owned = false;         // s.cover_art is ours to destroy
+
+static SDL_Texture* cached_cover(const std::string& path) {
+    if (path.empty()) return nullptr;
+    auto it = g_cover_cache.find(path);
+    if (it != g_cover_cache.end()) {
+        g_cover_lru.remove(path);
+        g_cover_lru.push_front(path);
+        return it->second;
+    }
+    SDL_Texture* tex = IMG_LoadTexture(g_app.renderer, path.c_str());
+    if (tex) SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+    g_cover_cache[path] = tex; // remember failures too, so they aren't retried every frame
+    g_cover_lru.push_front(path);
+    while (g_cover_lru.size() > kCoverCacheMax) {
+        auto victim = g_cover_cache.find(g_cover_lru.back());
+        if (victim != g_cover_cache.end()) {
+            if (victim->second && victim->second == s.cover_art) s.cover_art = nullptr;
+            if (victim->second) SDL_DestroyTexture(victim->second);
+            g_cover_cache.erase(victim);
+        }
+        g_cover_lru.pop_back();
+    }
+    return tex;
+}
+
 static void release_cover() {
-    if (s.cover_art) { SDL_DestroyTexture((SDL_Texture*)s.cover_art); s.cover_art = nullptr; }
+    if (s.cover_art && g_cover_owned) SDL_DestroyTexture((SDL_Texture*)s.cover_art);
+    s.cover_art = nullptr;
+    g_cover_owned = false;
 }
 
 static bool load_track(const Track& t) {
@@ -136,6 +171,7 @@ static bool load_track(const Track& t) {
             if (tex) {
                 SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
                 s.cover_art = tex;
+                g_cover_owned = true;
             }
         }
     }
@@ -226,7 +262,27 @@ void play(const std::string& filepath, const std::vector<Track>* custom_playlist
     load_track(found);
 }
 
-void open_strawberry() {
+// Track the user just picked; until Strawberry reports it, the screen shows it
+// from the collection instead of the previous track's state.
+static std::string g_pending_url;
+static Uint64 g_pending_until = 0;
+
+static bool collection_info(const std::string& url, indexing::MusicFileInfo& out) {
+    std::lock_guard<std::mutex> l(strawberry_db::mutex);
+    auto it = strawberry_db::data.music_files.find(url);
+    if (it == strawberry_db::data.music_files.end()) return false;
+    out = it->second;
+    return true;
+}
+
+static void show_remote_cover(const std::string& path) {
+    if (path == s.remote_art && (s.cover_art || path.empty())) return;
+    s.remote_art = path;
+    release_cover();
+    s.cover_art = cached_cover(path);
+}
+
+void open_strawberry(const std::string& url) {
     stop();
     release_cover();
     s.playlist.clear();
@@ -234,8 +290,21 @@ void open_strawberry() {
     s.tags = {};
     s.next_tags = {};
     s.remote = true;
-    s.remote_serial = 0;
+    s.remote_serial = strawberry_remote::snapshot().track_serial;
     s.remote_art.clear();
+    s.elapsed = 0;
+    s.duration = 0;
+    g_pending_url = url;
+    g_pending_until = url.empty() ? 0 : SDL_GetTicks() + 15000;
+    indexing::MusicFileInfo info;
+    if (!url.empty() && collection_info(url, info)) {
+        s.tags = {info.title, info.artist, info.album};
+        s.duration = info.length_sec;
+        show_remote_cover(info.art_path);
+    } else {
+        // Re-read the current track on the first sync.
+        s.remote_serial = (uint64_t)-1;
+    }
     s.active = true; s.fade_alpha = 0;
     if (s.auto_sleep_minutes > 0) s.auto_sleep_remaining = s.auto_sleep_minutes * 60.0;
     else s.auto_sleep_remaining = -1;
@@ -285,16 +354,22 @@ void play_up_next(const UpNext& e) {
 // Streamed (e.g. subsonic:) entries loaded by URL carry no tags in
 // Strawberry's playlist, so fill the gaps from its collection database.
 static void fill_from_collection(strawberry_remote::State& st) {
-    std::lock_guard<std::mutex> l(strawberry_db::mutex);
-    auto& files = strawberry_db::data.music_files;
-    auto it = files.find(st.url);
-    if (it == files.end()) return;
-    const auto& info = it->second;
+    indexing::MusicFileInfo info;
+    if (!collection_info(st.url, info)) return;
     if (st.title.empty() || st.title == st.url) st.title = info.title;
     if (st.artist.empty()) st.artist = info.artist;
     if (st.album.empty()) st.album = info.album;
     if (st.length_us <= 0) st.length_us = (int64_t)(info.length_sec * 1e6);
-    if (st.art_path.empty()) st.art_path = info.art_path;
+    // The collection's cover is a stable file; Strawberry's mpris:artUrl is a
+    // new temp file per track, which would defeat the cache.
+    if (!info.art_path.empty()) st.art_path = info.art_path;
+}
+
+// Load the next track's cover ahead of time so skipping shows it instantly.
+static void prefetch_next_cover(const strawberry_remote::State& st) {
+    if (st.up_next.empty()) return;
+    indexing::MusicFileInfo info;
+    if (collection_info(st.up_next.front().url, info)) cached_cover(info.art_path);
 }
 
 static void sync_remote() {
@@ -305,11 +380,16 @@ static void sync_remote() {
         g_pcm_sample_rate = audio_monitor::kSampleRate;
         g_pcm_pos = std::max(0, (int)g_pcm.size() - 1536);
     }
+    if (!g_pending_url.empty()) {
+        if (st.url != g_pending_url && SDL_GetTicks() < g_pending_until) return;
+        g_pending_url.clear();
+    }
     s.playing = st.status == "Playing" || st.status == "Paused";
     s.paused = st.status != "Playing";
     s.elapsed = st.position_us / 1e6;
     s.duration = st.length_us / 1e6;
     s.repeat_one = st.repeat_track;
+    prefetch_next_cover(st);
     if (st.track_serial != s.remote_serial) {
         s.remote_serial = st.track_serial;
         s.tags.title = st.title;
@@ -318,17 +398,8 @@ static void sync_remote() {
         s.current_track = {st.title, st.url.rfind("file://", 0) == 0 ? st.url.substr(7) : ""};
         for (auto& kv : s.marquees) { kv.second.offset = 0; kv.second.timer = 0; kv.second.phase = "pause_start"; }
     }
-    // Strawberry fills in the cover after the track starts, so watch it separately.
-    if (st.art_path != s.remote_art) {
-        s.remote_art = st.art_path;
-        release_cover();
-        if (!st.art_path.empty()) {
-            if (SDL_Texture* tex = IMG_LoadTexture(g_app.renderer, st.art_path.c_str())) {
-                SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
-                s.cover_art = tex;
-            }
-        }
-    }
+    // Strawberry can fill in the cover after the track starts, so watch it separately.
+    show_remote_cover(st.art_path);
 }
 
 void seek(double seconds) {

@@ -684,8 +684,9 @@ static void activate_file(const browser::File& selected) {
             if (it.path == selected.path) index = (int)urls.size();
             urls.push_back(it.path);
         }
+        std::string picked = urls.empty() ? "" : urls[index];
         strawberry_remote::play_urls(std::move(urls), index);
-        music_player::open_strawberry();
+        music_player::open_strawberry(picked);
     } else if (cat.id == "music") {
         std::vector<music_player::Track> playlist;
         for (auto& it : browser::files) {
@@ -764,8 +765,9 @@ static void shuffle_play_handler(const browser::File& selected) {
         std::vector<std::string> urls = selected.tracks;
         if (urls.empty()) return;
         std::shuffle(urls.begin(), urls.end(), std::mt19937{std::random_device{}()});
+        std::string first = urls[0];
         strawberry_remote::play_urls(std::move(urls), 0);
-        music_player::open_strawberry();
+        music_player::open_strawberry(first);
         return;
     }
     std::vector<music_player::Track> playlist;

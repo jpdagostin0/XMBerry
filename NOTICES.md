@@ -1,9 +1,10 @@
 # Third-Party Notices
 
-REG-Player is licensed under the MIT License (see [LICENSE](LICENSE)).
+XMBerry is licensed under the MIT License (see [LICENSE](LICENSE)).
 
-This project is a derivative work of [XMPlayer](https://github.com/atalaygrgn/XMPlayer)
-by Atalay Görgün, also MIT licensed.
+XMBerry is a fork of [REG-Player](https://github.com/REG-Linux/REG-Player), which is a
+derivative work of [XMPlayer](https://github.com/atalaygrgn/XMPlayer) by Atalay Görgün,
+also MIT licensed.
 
 The following third-party components are used. Each retains its own license.
 
@@ -23,6 +24,13 @@ The following third-party components are used. Each retains its own license.
 | libogg | 1.3 | BSD-3-Clause | https://xiph.org/ogg |
 | libasound (ALSA) | system | LGPL-2.1 | https://www.alsa-project.org |
 | zlib | system | Zlib | https://zlib.net |
+| SQLite | system | Public domain | https://sqlite.org |
+| sdbus-c++ | 2.x | LGPL-2.1 (with linking exception) | https://github.com/Kistler-Group/sdbus-cpp |
+| libpulse-simple | system | LGPL-2.1+ | https://www.freedesktop.org/wiki/Software/PulseAudio |
+
+XMBerry also runs [Strawberry](https://github.com/strawberrymusicplayer/strawberry)
+(GPL-3.0) as a separate process and talks to it over D-Bus and its command line; no
+Strawberry code is included or linked.
 
 ## Bundled single-header / source-included libraries
 

@@ -1,51 +1,70 @@
-# REG-Player
+# XMBerry
 
-XMB-style media player for [REG-Linux](https://github.com/REG-Linux/REG-Linux) handhelds. C++17 / SDL3 / GLES2. Inspired by [XMPlayer](https://github.com/atalaygrgn/XMPlayer) (Lua/Love2D); reimplemented in native C++ with a native chiptune subsystem and embedded video.
+An XMB (PSP/PS3 cross-bar) frontend for the [Strawberry](https://www.strawberrymusicplayer.org) music player. XMBerry browses your Strawberry collection, including streaming sources such as Subsonic/Navidrome, and plays everything through a running Strawberry. Strawberry keeps doing the playback, scrobbling and streaming; XMBerry is the interface.
 
-Default scan root: `/userdata/medias`. Falls back to `~/Music`, `~/Videos`, `~/Pictures`.
+XMBerry is a fork of [REG-Player](https://github.com/REG-Linux/REG-Player) (C++/SDL3), which is itself a port of [XMPlayer](https://github.com/atalaygrgn/XMPlayer) (Lua/Love2D). REG-Player's own local-file player is still built in and can be selected in Settings.
 
-![status](https://img.shields.io/badge/version-v0.1.0-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![license](https://img.shields.io/badge/license-MIT-green)
 
 ## Features
 
-- XMB cross-bar navigation (Settings · Photo · Music · Video · Files)
-- Music player: cover art, marquee titles, playlist, repeat-one, shuffle, auto-sleep
-- Visualizers: PSP-style waves, audio waveform, real FFT spectrum bars (50 Hz–12 kHz, log-binned)
-- Embedded video via libmpv render API (no fork-out, no flicker)
-- Image viewer with zoom + pan
-- Theme system (3 themes × 8 accent colours), particle effects toggle, wallpaper picker
-- Help overlay (X on root)
-- Keyboard + gamepad input (SDL3 native, no gptokeyb)
-- Battery / volume / brightness via generic Linux sysfs + ALSA
+- Cross-bar menu with two categories: Settings and Music
+- Music: Now Playing, Albums (with covers), Artists, Playlists, Shuffle All
+- Reads Strawberry's collection database directly: the local collection plus the Subsonic, Jellyfin, Tidal, Qobuz, Spotify and Plex tables
+- Plays through Strawberry: picked tracks go into a dedicated `XMBerry` playlist tab, so your own playlists are never touched
+- Now-playing screen: cover, title/artist/album, progress bar with seeking, previous/play/next, repeat one, auto sleep, display sleep
+- Up Next list with jump-to-track, plus "Play Next" and "Add to Queue" on any track (X or middle click)
+- Wave and spectrum-bar visualizers, fed from the system audio output (PipeWire/PulseAudio monitor), since Strawberry makes the sound
+- Starts Strawberry if it isn't running
+- Keyboard, gamepad and mouse input
+- Normal resizable window on a desktop; fullscreen on handhelds (KMSDRM), with `--fullscreen`, or with F11
+- Themes (Light/Dark, 14 accent colours), particles, wallpaper
 
-## Format support (48+ extensions)
+## How it talks to Strawberry
 
-| Class | Backend | Extensions |
-|---|---|---|
-| Standard audio | miniaudio | `mp3` `wav` `flac` `ogg` `m4a` |
-| Opus | libopusfile | `opus` |
-| Trackers (23) | libxmp | `mod` `xm` `it` `s3m` `mtm` `stm` `669` `far` `ult` `ams` `med` `okt` `dbm` `liq` `mdl` `mt2` `pt36` `ptm` `rtm` `gdm` `imf` `dsm` `psm` |
-| Console chiptune (11) | libgme | `nsf` `nsfe` `gbs` `spc` `vgm` `vgz` `gym` `ay` `hes` `sap` `kss` |
-| Atari ST | StSound (bundled, LGPL) | `ym` `sndh` |
-| Commodore 64 | cSID-light (bundled, WTFPL) | `sid` |
-| Video | libmpv | `mp4` `mkv` `avi` `mov` `wmv` `webm` + all libmpv codecs |
-| Photos | SDL3_image | `jpg` `jpeg` `png` `gif` `bmp` |
+| What | How |
+|---|---|
+| Library, playlists, covers | Read-only SQLite access to `~/.local/share/strawberry/strawberry/strawberry.db` |
+| Loading tracks | Strawberry's command line (`--create` / `--load` / `--play-playlist`), handed to the running instance |
+| Transport, seeking, Up Next, queueing, current track | MPRIS over D-Bus (`org.mpris.MediaPlayer2.strawberry`) |
+| Visualizer audio | `@DEFAULT_MONITOR@` via libpulse-simple, only while the now-playing screen is open |
 
-Multi-track chiptune (NSFE, HES, KSS, SID, …) expand into per-tune browser entries (`file.ext#N`, capped 99). VGM/VGZ files parse GD3 metadata (track / game / system / author / dumper / date / notes).
+Streamed entries (e.g. `subsonic:` URLs) have no tags in Strawberry's playlist until they play, so XMBerry fills titles, artists, lengths and covers in from the collection database.
+
+MPRIS only lists about 20 entries either side of the current track, so the Up Next list shows at most that many.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Arrow keys / D-pad | Navigate |
+| Enter / A | Select; play/pause on the now-playing screen |
+| Backspace / Esc / B | Back |
+| X | Queue menu on a track; options on the now-playing screen |
+| Down (now playing) | Move into the Up Next list |
+| Left / Right (now playing) | Previous / next track |
+| F11 | Toggle fullscreen |
+| Ctrl+Q | Quit |
+| Mouse | Click categories, items, popup rows, transport buttons and Up Next entries; click the progress bar to seek; wheel scrolls; right click goes back; middle click is X |
+
+## Settings
+
+- General → Music Source: `Strawberry` (default) or `Local Files` (REG-Player's built-in player, which scans the music directory)
+- Theme Settings: mode, accent colour, particles, wallpaper
+
+The built-in player plays mp3, wav, flac, ogg, m4a, opus, tracker modules (libxmp), console chiptunes (libgme), Atari ST YM/SNDH and C64 SID.
 
 ## Build
 
-System deps (Debian/Ubuntu):
+System dependencies (Void Linux package names; other distributions have `-dev` equivalents):
 
 ```sh
-sudo apt install libsdl3-dev libsdl3-image-dev libsdl3-ttf-dev \
-                 libmpv-dev libtaglib-dev \
-                 libxmp-dev libgme-dev libopusfile-dev \
-                 libasound2-dev zlib1g-dev \
-                 cmake pkg-config
+xbps-install SDL3-devel SDL3_image-devel SDL3_ttf-devel mpv-devel taglib-devel \
+             libxmp-devel libgme-devel opusfile-devel alsa-lib-devel zlib-devel \
+             sqlite-devel sdbus-c++-devel pulseaudio-devel cmake pkg-config
 ```
 
-Build + install:
+Strawberry itself is needed at runtime (`strawberry` on `PATH`, or set `XMBERRY_STRAWBERRY_BIN`).
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -53,92 +72,44 @@ cmake --build build -j$(nproc)
 sudo cmake --install build
 ```
 
-Run from source tree (no install):
+Run from the source tree:
 
 ```sh
-REG_ASSETS_DIR=$PWD/assets ./build/regplayer
+XMBERRY_ASSETS_DIR=$PWD/assets ./build/xmberry
 ```
 
-## Cross-compile (aarch64)
+Cross-compiling for aarch64 handhelds: see `docs/CROSSCOMPILE.md` (inherited from REG-Player; the target also needs sqlite3, sdbus-c++ and libpulse).
 
-See `docs/CROSSCOMPILE.md`. Toolchain at `cmake/aarch64-multiarch.cmake`. Produces 1.6 MB stripped binary; portable tarball includes all SDL3 family + libmpv + libgme + libxmp + TagLib for older glibc handhelds.
+## Environment
 
-## Buildroot integration
-
-REG-Linux ships REG-Player as a first-class package:
-
-```
-package/frontend/regplayer/        — REG-Player package
-package/libraries/libgme/          — libgme package (new in tree)
-```
-
-Enable via `make menuconfig` → Frontend → REG-Player.
-
-## Deps summary
-
-| Class | Library | License | Source |
-|---|---|---|---|
-| Window/input/render | SDL3 + SDL3_image + SDL3_ttf | Zlib | system |
-| Audio engine (header-only) | miniaudio | MIT-0 | bundled |
-| Tags | TagLib | LGPL-2.1 / MPL-1.1 | system |
-| Trackers | libxmp | MIT | system |
-| Console chiptune | libgme | LGPL-2.1+ | system |
-| Opus | libopusfile | BSD-3 | system |
-| Atari ST | StSound | LGPL | bundled |
-| C64 SID | cSID-light | WTFPL | bundled |
-| Video | libmpv | LGPL-2.1+ | system |
-| Mixer | libasound | LGPL | system |
-| Image decode (header-only) | stb_image / stb_image_write | Public domain / MIT | bundled |
-| JSON | nlohmann/json | MIT | bundled |
-| zlib | zlib | Zlib | system |
-
-Full attribution: [`NOTICES.md`](NOTICES.md).
-
-## Layout
-
-```
-src/             — C++ source
-third_party/     — bundled deps (single-header + StSound + cSID-light + kissfft)
-assets/          — fonts, icons, default wallpaper, sfx
-cmake/           — toolchain files (aarch64-multiarch)
-packaging/       — .desktop, manpage, launch.sh
-docs/            — CROSSCOMPILE.md
-NOTICES.md       — third-party attributions
-```
+| Variable | Purpose |
+|---|---|
+| `XMBERRY_ASSETS_DIR` | Assets directory (default `<prefix>/share/xmberry/assets`) |
+| `XMBERRY_STRAWBERRY_DB` | Path to Strawberry's database |
+| `XMBERRY_STRAWBERRY_BIN` | Strawberry executable |
 
 ## Config / cache paths
 
 | Purpose | Path |
 |---|---|
-| Settings | `~/.config/regplayer/settings.json` |
-| Media index | `~/.config/regplayer/index.json` |
-| Listening history | `~/.config/regplayer/history.json` |
-| Watched videos | `~/.config/regplayer/watched.json` |
-| mpv resume points | `~/.config/regplayer/mpv/watch_later/` |
-| Thumbnails (LRU 64) | `~/.cache/regplayer/thumbnails/` |
+| Settings | `~/.config/xmberry/settings.json` |
+| Local media index | `~/.config/xmberry/index.json` |
+| Thumbnails | `~/.cache/xmberry/thumbnails/` |
 
-## Status
+## Layout
 
-**v0.1.x** — feature-complete with extras over the original (chiptune subsystem, embedded video, Opus). Both amd64 and aarch64 binaries build clean.
-
-### Deviations from upstream Lua (intentional)
-
-- libmpv embedded via render API instead of `os.execute("mpv ...")` — eliminates flicker and fork latency
-- SDL3 gamepad direct, no `gptokeyb2` dependency
-- JSON persistence instead of Lua-table `loadfile`
-- Single `/userdata/medias` scan root (REG-Linux convention) instead of muOS `/mnt/mmc` + `/mnt/sdcard`
-- No icon-gloss / wallpaper-blur shaders (GLES2 fixed pipeline only)
-
-### TODO / known gaps
-
-- Auto-sleep timer firing — code-verified, not yet live-verified on device
-- Brightness OSD toast — coded, no easy external trigger on dev machine
-- Real handheld deploy — arm64 portable tarball ready, no device tested yet
-- Robustness edge cases untested: killed mid-scan, disk-full thumbnail write, non-ASCII filenames, broken ID3 tags, large libraries (1000+)
-- Format extensions deferred: WebP, AVIF, HVL/AHX (Amiga)
+```
+src/strawberry_db.*      Strawberry collection database reader
+src/strawberry_remote.*  MPRIS state polling and playback commands (worker thread)
+src/strawberry_cli.*     Runs Strawberry's command line
+src/audio_monitor.*      System-output capture for the visualizers
+src/xmb*.cpp             Cross-bar navigation, drawing, mouse input
+src/music_*.cpp          Now-playing screen and the built-in player
+third_party/             Bundled single-header libraries, StSound, cSID-light, kissfft
+assets/                  Fonts, icons, wallpaper, sfx
+packaging/               .desktop file, man page, launch script
+```
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE). XMPlayer (Lua original) Copyright Atalay Görgün, MIT, retained in attribution.
-
-Asset attributions and full third-party license text in [`NOTICES.md`](NOTICES.md).
+MIT, see [`LICENSE`](LICENSE). Copyright REG-Player contributors; XMPlayer (the Lua original) by Atalay Görgün, MIT. Third-party attributions are in [`NOTICES.md`](NOTICES.md).

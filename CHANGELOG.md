@@ -1,5 +1,33 @@
 # Changelog
 
+## XMBerry v0.1.0 — 2026-12-22
+
+First release of XMBerry, a fork of REG-Player v0.2.0 that turns it into a
+frontend for the Strawberry music player.
+
+### Added
+- Music menu backed by Strawberry's collection database: Now Playing,
+  Albums (with covers), Artists, Playlists, Shuffle All; local collection
+  and streaming tables (Subsonic, Jellyfin, Tidal, Qobuz, Spotify, Plex)
+- Playback through Strawberry in a dedicated "XMBerry" playlist; starts
+  Strawberry when it isn't running
+- Now-playing screen driven by MPRIS: metadata (filled from the collection
+  for streamed entries), cover, seeking, previous/play/next, repeat one
+- Up Next list with jump-to-track; "Play Next" and "Add to Queue" on tracks
+- Visualizers fed from the system output monitor while Strawberry plays
+- Mouse support across the XMB, popups and the now-playing screen
+- Resizable window on desktops; `--fullscreen`, F11, fullscreen on KMSDRM
+- Music Source setting to switch back to the built-in local-file player
+
+### Changed
+- Renamed binary, assets and config paths to `xmberry`
+- Esc goes back; Ctrl+Q quits
+- Photo, Video and Files categories removed from the menu
+- Elapsed/duration readout right-aligned without overlap
+- Build requires C++20 (sdbus-c++), SQLite, sdbus-c++ and libpulse-simple
+
+# REG-Player history
+
 ## v0.2.0 — 2026-05-10
 
 ### Added

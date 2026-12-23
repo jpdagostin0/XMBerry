@@ -43,7 +43,9 @@ extern State s;
 void init();
 void play(const std::string& filepath, const std::vector<Track>* custom_playlist = nullptr);
 // Show the now-playing screen for Strawberry; controls go to Strawberry.
-void open_strawberry();
+// `url` is the track just sent to Strawberry, shown right away from the
+// collection; empty to show whatever Strawberry is playing.
+void open_strawberry(const std::string& url = "");
 
 struct UpNext {
     std::string title;
