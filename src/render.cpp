@@ -1,5 +1,6 @@
 #include "render.h"
 #include "common.h"
+#include "shader_fx.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -40,33 +41,52 @@ void rect_line(float x, float y, float w, float h, float thickness) {
     rect_fill(x + w - thickness, y, thickness, h);
 }
 
-static void filled_circle_quadrant(float cx, float cy, float r, int quadrant) {
-    int rr = (int)std::ceil(r);
-    for (int dy = 0; dy <= rr; ++dy) {
-        float dx = std::sqrt(std::max(0.0f, r * r - (float)dy * dy));
-        float x0, y0, w;
-        switch (quadrant) {
-            case 0: x0 = cx - dx; y0 = cy - dy; w = dx; break; // top-left
-            case 1: x0 = cx;      y0 = cy - dy; w = dx; break; // top-right
-            case 2: x0 = cx - dx; y0 = cy + dy; w = dx; break; // bottom-left
-            case 3: x0 = cx;      y0 = cy + dy; w = dx; break; // bottom-right
-            default: return;
-        }
-        SDL_FRect rct{x0 + g_tx, y0 + g_ty, w, 1.0f};
-        SDL_RenderFillRect(g_app.renderer, &rct);
+static Color draw_color() {
+    Color c;
+    SDL_GetRenderDrawColorFloat(g_app.renderer, &c.r, &c.g, &c.b, &c.a);
+    return c;
+}
+
+// Segments for a curve of radius r: smooth on screen without wasting vertices.
+static int arc_segments(float r, float sweep) {
+    int n = (int)std::ceil(std::sqrt(std::max(r, 1.0f)) * 2.0f * sweep / (float)M_PI);
+    return std::clamp(n, 3, 64);
+}
+
+// Convex outline as one triangle fan: one draw call instead of a fill per scanline.
+static void fill_convex(const std::vector<SDL_FPoint>& pts, float cx, float cy) {
+    SDL_FColor col;
+    SDL_GetRenderDrawColorFloat(g_app.renderer, &col.r, &col.g, &col.b, &col.a);
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    v.reserve(pts.size() + 1);
+    v.push_back({{cx + g_tx, cy + g_ty}, col, {0, 0}});
+    for (auto& p : pts) v.push_back({{p.x + g_tx, p.y + g_ty}, col, {0, 0}});
+    for (int i = 1; i <= (int)pts.size(); ++i) {
+        idx.push_back(0);
+        idx.push_back(i);
+        idx.push_back(i == (int)pts.size() ? 1 : i + 1);
     }
+    SDL_RenderGeometry(g_app.renderer, nullptr, v.data(), (int)v.size(), idx.data(), (int)idx.size());
 }
 
 void rect_fill_rounded(float x, float y, float w, float h, float radius) {
-    if (radius <= 0.5f) { rect_fill(x, y, w, h); return; }
+    if (radius <= 0.5f || w <= 0 || h <= 0) { rect_fill(x, y, w, h); return; }
     float r = std::min({radius, w * 0.5f, h * 0.5f});
-    rect_fill(x + r, y, w - 2 * r, h);
-    rect_fill(x, y + r, r, h - 2 * r);
-    rect_fill(x + w - r, y + r, r, h - 2 * r);
-    filled_circle_quadrant(x + r, y + r, r, 0);
-    filled_circle_quadrant(x + w - r, y + r, r, 1);
-    filled_circle_quadrant(x + r, y + h - r, r, 2);
-    filled_circle_quadrant(x + w - r, y + h - r, r, 3);
+    if (shader_fx::rect_fill_rounded(x, y, w, h, r, draw_color())) return;
+    std::vector<SDL_FPoint> pts;
+    int n = arc_segments(r, (float)M_PI * 0.5f);
+    const float corners[4][3] = {
+        {x + w - r, y + r, -0.5f}, {x + w - r, y + h - r, 0.0f},
+        {x + r, y + h - r, 0.5f},  {x + r, y + r, 1.0f},
+    };
+    for (auto& c : corners) {
+        for (int i = 0; i <= n; ++i) {
+            float a = (float)M_PI * (c[2] + 0.5f * i / n);
+            pts.push_back({c[0] + std::cos(a) * r, c[1] + std::sin(a) * r});
+        }
+    }
+    fill_convex(pts, x + w * 0.5f, y + h * 0.5f);
 }
 
 void rect_line_rounded(float x, float y, float w, float h, float radius, float thickness) {
@@ -78,12 +98,15 @@ void rect_line_rounded(float x, float y, float w, float h, float radius, float t
 }
 
 void circle_fill(float cx, float cy, float r) {
-    int rr = (int)std::ceil(r);
-    for (int dy = -rr; dy <= rr; ++dy) {
-        float dx = std::sqrt(std::max(0.0f, r * r - (float)dy * dy));
-        SDL_FRect rct{cx - dx + g_tx, cy + dy + g_ty, 2 * dx, 1.0f};
-        SDL_RenderFillRect(g_app.renderer, &rct);
+    if (r <= 0) return;
+    if (shader_fx::circle_fill(cx, cy, r, draw_color())) return;
+    int n = arc_segments(r, 2.0f * (float)M_PI);
+    std::vector<SDL_FPoint> pts;
+    for (int i = 0; i < n; ++i) {
+        float a = 2.0f * (float)M_PI * i / n;
+        pts.push_back({cx + std::cos(a) * r, cy + std::sin(a) * r});
     }
+    fill_convex(pts, cx, cy);
 }
 
 void line(float x1, float y1, float x2, float y2, float thickness) {

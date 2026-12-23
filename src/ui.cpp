@@ -1,7 +1,9 @@
 // UI primitives: glow text, marquee, toasts, progress bars, indexing popup.
 #include "ui.h"
 #include "assets.h"
+#include "graphics.h"
 #include "render.h"
+#include "shader_fx.h"
 #include "theme.h"
 #include "utils.h"
 #include <SDL3_image/SDL_image.h>
@@ -76,6 +78,27 @@ void draw_text_aligned(const std::string& text, float x, float y, int width, TTF
     render::draw_texture(e.tex, drawx, y, (float)e.w, (float)e.h);
 }
 
+// ---- Glow / shadow quality ----
+static bool effects_off() { return graphics::config.effects == graphics::Effects::Off; }
+static int shadow_layers() { return graphics::config.effects == graphics::Effects::Light ? 1 : 4; }
+static int glow_layers() {
+    return graphics::config.effects == graphics::Effects::Light ? std::min(2, theme::glow_radius) : theme::glow_radius;
+}
+
+// One blurred shadow and one blurred glow instead of ~30 offset redraws.
+// Returns false when the shader path isn't usable.
+static bool shader_halos(SDL_Texture* tex, float x, float y, float w, float h, float alpha,
+                         const Color* glow_color, float glow_scale = 1.0f) {
+    if (!tex || graphics::config.effects != graphics::Effects::Full || !shader_fx::available()) return false;
+    shader_fx::shadow(tex, x + 3, y + 3, w, h, Color{0, 0, 0, theme::shadow_intensity * 0.9f * alpha});
+    if (glow_color) {
+        float glow_mult = (theme::current_mode == "Dark") ? 1.5f : 1.3f;
+        float ga = std::min(1.0f, theme::glow_intensity * glow_mult * 1.6f) * alpha * glow_scale;
+        shader_fx::glow(tex, x, y, w, h, Color{glow_color->r, glow_color->g, glow_color->b, ga});
+    }
+    return true;
+}
+
 // ---- Marquee ----
 Marquee new_marquee(int max_width, float speed, float pause_start, float pause_end) {
     Marquee m;
@@ -135,14 +158,24 @@ void draw_marquee(Marquee& m, const std::string& text, float x, float y,
     float shadow_alpha = theme::shadow_intensity * alpha;
     float glow_mult = (theme::current_mode == "Dark") ? 1.5f : 1.3f;
 
-    for (int i = 1; i <= 4; ++i) {
+    if (effects_off()) { draw_at(0, 0, color); return; }
+    {
+        auto e = get_text_tex(font, text);
+        float tx = (tw > m.max_width) ? x - m.offset : x;
+        if (tw > m.max_width) render::set_clip((int)abs_x, (int)abs_y, m.max_width, th);
+        bool done = shader_halos(e.tex, tx, y, (float)e.w, (float)e.h, alpha, glow_color);
+        if (tw > m.max_width) render::clear_clip();
+        if (done) { draw_at(0, 0, color); return; }
+    }
+
+    for (int i = 1; i <= shadow_layers(); ++i) {
         int offset = i + 1;
         float layer_alpha = shadow_alpha * (1.1f - i * 0.25f);
         draw_at((float)offset, (float)offset, Color{0, 0, 0, layer_alpha});
     }
 
     if (glow_color) {
-        for (int i = 1; i <= theme::glow_radius; ++i) {
+        for (int i = 1; i <= glow_layers(); ++i) {
             float layer_alpha = (theme::glow_intensity * glow_mult / i) * alpha;
             Color gc{glow_color->r, glow_color->g, glow_color->b, layer_alpha};
             draw_at((float)-i, 0, gc);
@@ -192,14 +225,23 @@ void draw_glow_text(const std::string& text, float x, float y, TTF_Font* font, c
         }
     };
 
-    for (int i = 1; i <= 4; ++i) {
+    if (effects_off()) { draw_at(0, 0, color); return; }
+    {
+        auto e = get_text_tex(font, text);
+        float tx = x;
+        if (limit > 0 && align == "right") tx = x + limit - e.w;
+        else if (limit > 0 && align == "center") tx = x + (limit - e.w) * 0.5f;
+        if (shader_halos(e.tex, tx, y, (float)e.w, (float)e.h, alpha, glow_color)) { draw_at(0, 0, color); return; }
+    }
+
+    for (int i = 1; i <= shadow_layers(); ++i) {
         float offset = (float)(i + 1);
         float layer_alpha = shadow_alpha * (1.1f - i * 0.25f);
         draw_at(offset, offset, Color{0, 0, 0, layer_alpha});
     }
 
     if (glow_color) {
-        for (int i = 1; i <= theme::glow_radius; ++i) {
+        for (int i = 1; i <= glow_layers(); ++i) {
             float layer_alpha = (theme::glow_intensity * glow_mult / i) * alpha;
             Color gc{glow_color->r, glow_color->g, glow_color->b, layer_alpha};
             draw_at((float)-i, 0, gc);
@@ -231,8 +273,21 @@ void draw_glow_icon(SDL_Texture* icon, float x, float y, float size, const Color
     float shadow_alpha = theme::shadow_intensity * a;
     float glow_base = (theme::current_mode == "Dark") ? (theme::glow_intensity * 1.2f) : (theme::glow_intensity * 1.1f);
 
+    auto draw_main = [&] {
+        SDL_SetTextureColorModFloat(img, color.r, color.g, color.b);
+        SDL_SetTextureAlphaModFloat(img, a);
+        render::draw_texture_scaled(img, x, y, base_scale, 0.5f, 0.5f);
+    };
+    if (effects_off()) { draw_main(); return; }
+    {
+        double t = SDL_GetTicksNS() / 1.0e9;
+        float pulse = 0.8f + 0.2f * (float)std::sin(t * 3.0);
+        float w = iw * base_scale, h = ih * base_scale;
+        if (shader_halos(img, x - w * 0.5f, y - h * 0.5f, w, h, a, glow_color, pulse)) { draw_main(); return; }
+    }
+
     // Shadow layers
-    for (int i = 1; i <= 4; ++i) {
+    for (int i = 1; i <= shadow_layers(); ++i) {
         float offset = (float)(i + 1);
         float layer_alpha = shadow_alpha * (1.1f - i * 0.25f);
         SDL_SetTextureColorModFloat(img, 0.0f, 0.0f, 0.0f);
@@ -244,7 +299,7 @@ void draw_glow_icon(SDL_Texture* icon, float x, float y, float size, const Color
     if (glow_color) {
         double t = SDL_GetTicksNS() / 1.0e9;
         float pulse = 0.8f + 0.2f * std::sin(t * 3.0);
-        for (int i = 1; i <= theme::glow_radius; ++i) {
+        for (int i = 1; i <= glow_layers(); ++i) {
             float layer_alpha = (glow_base * 0.8f / std::pow((float)i, 1.2f)) * a * pulse;
             float scale = base_scale * (1.0f + i * 0.05f) * (0.98f + pulse * 0.02f);
             SDL_SetTextureColorModFloat(img, glow_color->r, glow_color->g, glow_color->b);

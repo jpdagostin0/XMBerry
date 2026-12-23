@@ -817,10 +817,14 @@ void keypressed(const std::string& key) {
             if (current_item_idx >= 1 && current_item_idx <= (int)browser::files.size()) {
                 int sidx = browser::files[current_item_idx - 1].setting_idx;
                 if (sidx >= 0 && sidx < (int)settings::options.size()) {
-                    settings::options[sidx].value = settings_view::selected_option_idx;
+                    auto& opt = settings::options[sidx];
+                    bool changed = opt.value != settings_view::selected_option_idx;
+                    opt.value = settings_view::selected_option_idx;
                     settings::apply();
                     settings::save();
                     refresh_settings_items(true);
+                    if (changed && (opt.id == "renderer" || opt.id == "gpu_preference"))
+                        ui::show_toast("Restart XMBerry to apply", "info", "bottom_right");
                 }
             }
             return;

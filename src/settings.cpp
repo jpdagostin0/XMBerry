@@ -1,8 +1,10 @@
 #include "settings.h"
 #include "categories.h"
+#include "graphics.h"
 #include "persist.h"
 #include "theme.h"
 #include "utils.h"
+#include <algorithm>
 #include <cstdio>
 #include <nlohmann/json.hpp>
 
@@ -17,6 +19,7 @@ std::vector<Group> groups = {
     {"quit",            "Quit XMBerry",      "quit"},
     {"general",         "General Settings",   "option"},
     {"theme_settings",  "Theme Settings",     "theme"},
+    {"graphics",        "Graphics",           "eye"},
     {"media_dirs",      "Media Directories",  "folder"},
     {"about",           "About XMBerry",     "info"},
     {"devtools",        "Dev Tools",          "option"},
@@ -32,6 +35,14 @@ std::vector<Option> options = {
     {"blur_wallpaper",              "Blur Wallpaper",                 OptType::Choice, "theme_settings", {"No","Yes"}, 1, "", ""},
     {"tint_wallpaper",              "Tint Wallpaper to Theme Color",  OptType::Choice, "theme_settings", {"No","Yes"}, 1, "", ""},
     {"wallpaper_brightness",        "Wallpaper Brightness",           OptType::Choice, "theme_settings", {"No Change","Brighter","Darker"}, 1, "", ""},
+    {"renderer",                    "Renderer (restart)",             OptType::Choice, "graphics", {"Vulkan","OpenGL ES"}, 1, "", ""},
+    {"gpu_preference",              "GPU (restart)",                  OptType::Choice, "graphics", {"Integrated (Power Saving)","Discrete (Performance)"}, 1, "", ""},
+    {"vsync",                       "VSync",                          OptType::Choice, "graphics", {"On","Adaptive","Off"}, 1, "", ""},
+    {"frame_cap",                   "Frame Rate Cap",                 OptType::Choice, "graphics", {"30","60","120","144","Unlimited"}, 2, "", ""},
+    {"idle_fps",                    "Idle Frame Rate",                OptType::Choice, "graphics", {"Off","5","10","20","30"}, 3, "", ""},
+    {"shader_effects",              "Shader Effects (Vulkan)",        OptType::Choice, "graphics", {"On","Off"}, 1, "", ""},
+    {"effects_quality",             "Glow & Shadows",                 OptType::Choice, "graphics", {"Full","Light","Off"}, 1, "", ""},
+    {"show_fps",                    "Show Frame Rate",                OptType::Choice, "graphics", {"Off","On"}, 1, "", ""},
     {"music_dir",                   "Music Directory",                OptType::Path,   "media_dirs", {}, 0, "/userdata/medias/music",  ""},
     {"reindex_media",               "Reindex Media and Restart App",  OptType::Action, "media_dirs", {}, 0, "", "repeat"},
     {"music_source",                "Music Source",                   OptType::Choice, "general", {"Strawberry","Local Files"}, 1, "", ""},
@@ -84,6 +95,28 @@ void load() {
     apply();
 }
 
+static int choice(const char* id, int fallback) {
+    auto* o = get_option(id);
+    return o ? o->value : fallback;
+}
+
+static void apply_graphics() {
+    auto& g = graphics::config;
+    g.use_gpu_renderer = choice("renderer", 1) == 1;
+    g.prefer_low_power = choice("gpu_preference", 1) == 1;
+    static const int vsync_modes[] = {1, SDL_RENDERER_VSYNC_ADAPTIVE, 0};
+    g.vsync = vsync_modes[std::clamp(choice("vsync", 1), 1, 3) - 1];
+    static const int caps[] = {30, 60, 120, 144, 0};
+    g.frame_cap = caps[std::clamp(choice("frame_cap", 2), 1, 5) - 1];
+    static const int idles[] = {0, 5, 10, 20, 30};
+    g.idle_fps = idles[std::clamp(choice("idle_fps", 3), 1, 5) - 1];
+    g.shader_effects = choice("shader_effects", 1) == 1;
+    static const graphics::Effects fx[] = {graphics::Effects::Full, graphics::Effects::Light, graphics::Effects::Off};
+    g.effects = fx[std::clamp(choice("effects_quality", 1), 1, 3) - 1];
+    g.show_fps = choice("show_fps", 1) == 2;
+    graphics::apply_live();
+}
+
 void apply() {
     Option* opt_theme = get_option("theme");
     Option* opt_color = get_option("theme_color");
@@ -116,7 +149,7 @@ void apply() {
         display_sleep_seconds = 0;
     }
 
-    // Background hooks deferred — handled when background module ready.
+    apply_graphics();
 }
 
 void request_reindex_on_restart() {

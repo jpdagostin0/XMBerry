@@ -25,6 +25,7 @@ pkg_check_modules(GME REQUIRED IMPORTED_TARGET libgme)
 pkg_check_modules(OPUSFILE REQUIRED IMPORTED_TARGET opusfile)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 pkg_check_modules(PULSE_SIMPLE REQUIRED IMPORTED_TARGET libpulse-simple)
+pkg_check_modules(SHADERC REQUIRED IMPORTED_TARGET shaderc)
 find_package(sdbus-c++ 2 REQUIRED)
 find_package(ZLIB REQUIRED)
 
@@ -82,6 +83,8 @@ set(XMBERRY_SRC
     src/opus_audio.cpp
     src/fft.cpp
     src/audio_monitor.cpp
+    src/graphics.cpp
+    src/shader_fx.cpp
     src/strawberry_cli.cpp
     src/strawberry_db.cpp
     src/strawberry_remote.cpp
@@ -109,6 +112,7 @@ target_link_libraries(xmberry PRIVATE
     PkgConfig::OPUSFILE
     PkgConfig::SQLITE3
     PkgConfig::PULSE_SIMPLE
+    PkgConfig::SHADERC
     SDBusCpp::sdbus-c++
     ZLIB::ZLIB
     stsound

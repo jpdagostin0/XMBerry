@@ -5,6 +5,8 @@
 #include "browser.h"
 #include "categories.h"
 #include "gamepad.h"
+#include "graphics.h"
+#include "shader_fx.h"
 #include "history.h"
 #include "image_view.h"
 #include "image_viewer.h"
@@ -71,8 +73,7 @@ static bool init_window() {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return false;
     }
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
-
+    graphics::apply_creation_hints();
     SDL_SetHint(SDL_HINT_APP_ID, "xmberry");
 
     // Handhelds (KMSDRM, no compositor) get the whole screen; on a desktop it's
@@ -91,16 +92,25 @@ static bool init_window() {
         return false;
     }
     g_app.renderer = SDL_CreateRenderer(g_app.window, nullptr);
+    if (!g_app.renderer && graphics::config.use_gpu_renderer) {
+        // The GPU renderer needs Vulkan; fall back rather than fail to start.
+        std::fprintf(stderr, "GPU renderer unavailable (%s), using OpenGL ES\n", SDL_GetError());
+        g_app.renderer = SDL_CreateRenderer(g_app.window, "opengles2");
+    }
     if (!g_app.renderer) {
         std::fprintf(stderr, "Renderer create failed: %s\n", SDL_GetError());
         return false;
     }
     SDL_SetRenderDrawBlendMode(g_app.renderer, SDL_BLENDMODE_BLEND);
     SDL_GetWindowSizeInPixels(g_app.window, &g_app.screen_w, &g_app.screen_h);
+    std::fprintf(stderr, "Renderer: %s\n", graphics::renderer_name());
+    graphics::apply_live();
+    shader_fx::init();
     return true;
 }
 
 static void shutdown_window() {
+    shader_fx::shutdown();
     if (g_app.renderer) SDL_DestroyRenderer(g_app.renderer);
     if (g_app.window)   SDL_DestroyWindow(g_app.window);
     SDL_Quit();
@@ -263,6 +273,7 @@ static void love_draw() {
 
     if (!(music_player::s.active && music_view::is_display_sleeping())) ui::draw_toasts();
 
+    graphics::draw_fps_overlay();
     SDL_RenderPresent(g_app.renderer);
 }
 
@@ -310,6 +321,8 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
+    // Graphics settings decide which renderer the window gets.
+    settings::load();
     if (!init_window()) return 1;
 
     if (!TTF_Init()) {
@@ -324,8 +337,21 @@ int main(int argc, char** argv) {
     Uint64 last = SDL_GetTicksNS();
     while (!g_app.quit_requested) {
         SDL_Event e;
+        Uint64 frame_start = SDL_GetTicksNS();
         while (SDL_PollEvent(&e)) {
             gamepad::on_event(e);
+            graphics::on_window_event(e);
+            switch (e.type) {
+                case SDL_EVENT_KEY_DOWN:
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                case SDL_EVENT_MOUSE_WHEEL:
+                case SDL_EVENT_MOUSE_MOTION:
+                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                    graphics::note_input();
+                    break;
+                default: break;
+            }
             switch (e.type) {
                 case SDL_EVENT_QUIT:
                     g_app.quit_requested = true;
@@ -387,11 +413,14 @@ int main(int argc, char** argv) {
 
         Uint64 now = SDL_GetTicksNS();
         float dt = (now - last) / 1.0e9f;
-        if (dt > 0.1f) dt = 0.1f;
+        if (dt > 0.25f) dt = 0.25f; // idle frame rates go down to 5 fps
         last = now;
 
         love_update(dt);
-        love_draw();
+        if (graphics::should_draw()) love_draw();
+        // Playing music keeps the full rate for the visualizer and progress.
+        bool animating = music_player::s.active && !music_player::s.paused && !music_view::is_display_sleeping();
+        graphics::pace_frame(frame_start, animating);
     }
 
     indexing::cancel_scan = true;

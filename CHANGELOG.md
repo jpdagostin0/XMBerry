@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Graphics settings: renderer (Vulkan/OpenGL ES), GPU preference, VSync,
+  frame rate cap, idle frame rate, shader effects, glow & shadow quality,
+  frame rate overlay
+- GLSL shaders for glow, shadows and anti-aliased rounded shapes, compiled
+  with shaderc at startup
+
+### Changed
+- Frame loop is paced (it used to redraw as fast as possible) and stops
+  drawing while the window is hidden
+- Circles and rounded rectangles are drawn as one triangle fan instead of a
+  fill per scanline
+- Build requires shaderc
+
 ## v0.3.0 — 2026-12-22 (first XMBerry release)
 
 First release of XMBerry, a fork of REG-Player v0.2.0 (version numbers continue from it) that turns it into a

@@ -51,6 +51,14 @@ MPRIS only lists about 20 entries either side of the current track, so the Up Ne
 
 - General → Music Source: `Strawberry` (default) or `Local Files` (REG-Player's built-in player, which scans the music directory)
 - Theme Settings: mode, accent colour, particles, wallpaper
+- Graphics:
+  - Renderer: Vulkan (SDL GPU, default) or OpenGL ES. Vulkan falls back to OpenGL ES when unavailable. Restart to apply.
+  - GPU: integrated (default, power saving) or discrete. Restart to apply.
+  - VSync (on / adaptive / off), frame rate cap (30 / 60 / 120 / 144 / unlimited)
+  - Idle frame rate: drops to this after 10 s without input or while unfocused, unless music is playing on the now-playing screen. Nothing is drawn while the window is hidden.
+  - Shader effects: glow, shadows and rounded shapes from shaders in `assets/shaders`, compiled to SPIR-V with shaderc at startup (Vulkan only)
+  - Glow & Shadows: full / light / off
+  - Show frame rate
 
 The built-in player plays mp3, wav, flac, ogg, m4a, opus, tracker modules (libxmp), console chiptunes (libgme), Atari ST YM/SNDH and C64 SID.
 
@@ -61,7 +69,7 @@ System dependencies (Void Linux package names; other distributions have `-dev` e
 ```sh
 xbps-install SDL3-devel SDL3_image-devel SDL3_ttf-devel mpv-devel taglib-devel \
              libxmp-devel libgme-devel opusfile-devel alsa-lib-devel zlib-devel \
-             sqlite-devel sdbus-c++-devel pulseaudio-devel cmake pkg-config
+             sqlite-devel sdbus-c++-devel pulseaudio-devel shaderc cmake pkg-config
 ```
 
 Strawberry itself is needed at runtime (`strawberry` on `PATH`, or set `XMBERRY_STRAWBERRY_BIN`).
