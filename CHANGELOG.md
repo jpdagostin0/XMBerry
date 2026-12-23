@@ -1,8 +1,8 @@
 # Changelog
 
-## XMBerry v0.1.0 — 2026-12-22
+## v0.3.0 — 2026-12-22 (first XMBerry release)
 
-First release of XMBerry, a fork of REG-Player v0.2.0 that turns it into a
+First release of XMBerry, a fork of REG-Player v0.2.0 (version numbers continue from it) that turns it into a
 frontend for the Strawberry music player.
 
 ### Added

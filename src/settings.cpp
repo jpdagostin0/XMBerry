@@ -41,7 +41,7 @@ std::vector<Option> options = {
     {"display_sleep",               "Auto Display Sleep (Music)",     OptType::Choice, "general", {"Off","5s","10s","15s","30s","1m","3m"}, 1, "", ""},
     {"show_controls",               "Show Controls",                  OptType::Action, "general", {}, 0, "", ""},
     {"restore_default_wallpaper",   "Restore Default Wallpaper",      OptType::Action, "general", {}, 0, "", ""},
-    {"version",                     "Version",                        OptType::Info,   "about",   {}, 0, "v0.1.0", ""},
+    {"version",                     "Version",                        OptType::Info,   "about",   {}, 0, "v0.3.0", ""},
     {"website",                     "Website",                        OptType::Info,   "about",   {}, 0, "github.com/jpdagostin0/XMBerry", ""},
     {"test_toast_top",              "Test Top Center Toast",          OptType::Action, "devtools",{}, 0, "", ""},
     {"test_toast_bottom",           "Test Bottom Right Toast",        OptType::Action, "devtools",{}, 0, "", ""},
