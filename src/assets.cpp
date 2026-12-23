@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "font_fallback.h"
 #include "miniaudio.h"
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
@@ -40,12 +41,37 @@ static SDL_Texture* load_image(const std::string& rel) {
     return t;
 }
 
+// Fallback fonts, closed after the fonts that use them.
+static std::vector<TTF_Font*> g_fallbacks;
+
+static TTF_Font* open_face(const std::string& path, int index, int size) {
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, TTF_PROP_FONT_CREATE_FILENAME_STRING, path.c_str());
+    SDL_SetNumberProperty(props, TTF_PROP_FONT_CREATE_FACE_NUMBER, index);
+    SDL_SetFloatProperty(props, TTF_PROP_FONT_CREATE_SIZE_FLOAT, (float)size);
+    TTF_Font* f = TTF_OpenFontWithProperties(props);
+    SDL_DestroyProperties(props);
+    return f;
+}
+
+static void add_fallback(TTF_Font* font, TTF_Font* fallback) {
+    if (!fallback) return;
+    if (TTF_AddFallbackFont(font, fallback)) g_fallbacks.push_back(fallback);
+    else TTF_CloseFont(fallback);
+}
+
+// Orbitron covers Latin-1 only. Exo 2 (similar squared, wide style) adds
+// Latin Extended, Greek and Cyrillic; system fonts cover everything else.
 static TTF_Font* load_font(const std::string& rel, int size) {
     std::string p = assets_dir() + "/" + rel;
     TTF_Font* f = TTF_OpenFont(p.c_str(), size);
     if (!f) {
         SDL_Log("Failed to load font %s: %s", p.c_str(), SDL_GetError());
+        return nullptr;
     }
+    add_fallback(f, TTF_OpenFont((assets_dir() + "/font/Exo2-Bold.ttf").c_str(), size));
+    for (const auto& face : font_fallback::system_faces())
+        add_fallback(f, open_face(face.path, face.index, size));
     return f;
 }
 
@@ -105,6 +131,7 @@ void load() {
 
     // Fonts
     const std::string font_path = "font/Orbitron-Bold.ttf";
+    Uint64 fonts_t0 = SDL_GetTicksNS();
     fonts.main         = load_font(font_path, 28);
     fonts.small        = load_font(font_path, 24);
     fonts.title        = load_font(font_path, 30);
@@ -114,6 +141,7 @@ void load() {
     fonts.time_dur     = load_font(font_path, 24);
     fonts.xs           = load_font(font_path, 18);
     fonts.large        = load_font(font_path, 48);
+    SDL_Log("Fonts loaded in %.0f ms (%zu fallback faces)", (SDL_GetTicksNS() - fonts_t0) / 1e6, g_fallbacks.size());
 
     // Audio engine for SFX
     if (ma_engine_init(NULL, &g_audio_engine) == MA_SUCCESS) {
@@ -140,6 +168,8 @@ void unload() {
     if (fonts.xs) TTF_CloseFont(fonts.xs);
     if (fonts.large) TTF_CloseFont(fonts.large);
     fonts = {};
+    for (TTF_Font* fb : g_fallbacks) TTF_CloseFont(fb);
+    g_fallbacks.clear();
 
     if (g_keytone_loaded) { ma_sound_uninit(&g_keytone); g_keytone_loaded = false; }
     if (g_audio_engine_ok) { ma_engine_uninit(&g_audio_engine); g_audio_engine_ok = false; }

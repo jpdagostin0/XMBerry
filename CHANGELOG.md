@@ -8,13 +8,16 @@
   frame rate overlay
 - GLSL shaders for glow, shadows and anti-aliased rounded shapes, compiled
   with shaderc at startup
+- Unicode text: Exo 2 (bundled) as a fallback for Latin Extended, Greek and
+  Cyrillic, plus system fonts via fontconfig for CJK, Hangul, Arabic,
+  Hebrew, Thai, Indic and symbols
 
 ### Changed
 - Frame loop is paced (it used to redraw as fast as possible) and stops
   drawing while the window is hidden
 - Circles and rounded rectangles are drawn as one triangle fan instead of a
   fill per scanline
-- Build requires shaderc
+- Build requires shaderc and fontconfig
 
 ## v0.3.0 — 2026-12-22 (first XMBerry release)
 

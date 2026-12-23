@@ -51,6 +51,11 @@ Located under `third_party/`. Each preserves its original license.
 ### Fonts
 - `assets/font/Orbitron-Bold.ttf` — Orbitron font by The Orbitron Project Authors,
   licensed under SIL Open Font License 1.1. See `assets/font/OFL.txt`.
+- `assets/font/Exo2-Bold.ttf` — Exo 2 by The Exo 2 Project Authors
+  (https://github.com/NDISCOVER/Exo-2.0), SIL Open Font License 1.1. See
+  `assets/font/Exo2-OFL.txt`.
+- Other scripts use fonts installed on the system, located with fontconfig
+  (MIT-style license, linked dynamically).
 
 ### Icons
 - `assets/icons/*.png` — derived from Remix Icon library

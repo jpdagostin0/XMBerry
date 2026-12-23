@@ -26,6 +26,7 @@ pkg_check_modules(OPUSFILE REQUIRED IMPORTED_TARGET opusfile)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 pkg_check_modules(PULSE_SIMPLE REQUIRED IMPORTED_TARGET libpulse-simple)
 pkg_check_modules(SHADERC REQUIRED IMPORTED_TARGET shaderc)
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 find_package(sdbus-c++ 2 REQUIRED)
 find_package(ZLIB REQUIRED)
 
@@ -84,6 +85,7 @@ set(XMBERRY_SRC
     src/fft.cpp
     src/audio_monitor.cpp
     src/graphics.cpp
+    src/font_fallback.cpp
     src/shader_fx.cpp
     src/strawberry_cli.cpp
     src/strawberry_db.cpp
@@ -113,6 +115,7 @@ target_link_libraries(xmberry PRIVATE
     PkgConfig::SQLITE3
     PkgConfig::PULSE_SIMPLE
     PkgConfig::SHADERC
+    PkgConfig::FONTCONFIG
     SDBusCpp::sdbus-c++
     ZLIB::ZLIB
     stsound

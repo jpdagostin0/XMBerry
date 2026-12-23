@@ -19,6 +19,7 @@ XMBerry is a fork of [REG-Player](https://github.com/REG-Linux/REG-Player) (C++/
 - Keyboard, gamepad and mouse input
 - Normal resizable window on a desktop; fullscreen on handhelds (KMSDRM), with `--fullscreen`, or with F11
 - Themes (Light/Dark, 14 accent colours), particles, wallpaper
+- Unicode titles: Orbitron for Latin, Exo 2 (bundled, similar squared style) for Latin Extended, Greek and Cyrillic, and system fonts found with fontconfig for everything else (CJK, Hangul, Arabic, Hebrew, Thai, Indic, symbols)
 
 ## How it talks to Strawberry
 
@@ -69,7 +70,7 @@ System dependencies (Void Linux package names; other distributions have `-dev` e
 ```sh
 xbps-install SDL3-devel SDL3_image-devel SDL3_ttf-devel mpv-devel taglib-devel \
              libxmp-devel libgme-devel opusfile-devel alsa-lib-devel zlib-devel \
-             sqlite-devel sdbus-c++-devel pulseaudio-devel shaderc cmake pkg-config
+             sqlite-devel sdbus-c++-devel pulseaudio-devel shaderc fontconfig-devel cmake pkg-config
 ```
 
 Strawberry itself is needed at runtime (`strawberry` on `PATH`, or set `XMBERRY_STRAWBERRY_BIN`).
