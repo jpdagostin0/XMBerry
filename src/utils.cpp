@@ -208,14 +208,14 @@ static void mkpath(const std::string& path) {
 
 std::string config_dir() {
     std::string base = env_or("XDG_CONFIG_HOME", env_or("HOME", "/tmp") + "/.config");
-    std::string d = base + "/regplayer";
+    std::string d = base + "/xmberry";
     mkpath(d);
     return d;
 }
 
 std::string cache_dir() {
     std::string base = env_or("XDG_CACHE_HOME", env_or("HOME", "/tmp") + "/.cache");
-    std::string d = base + "/regplayer";
+    std::string d = base + "/xmberry";
     mkpath(d);
     return d;
 }

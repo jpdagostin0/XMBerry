@@ -19,10 +19,10 @@ static ma_sound g_keytone;
 static bool g_keytone_loaded = false;
 
 std::string assets_dir() {
-    const char* env = std::getenv("REG_ASSETS_DIR");
+    const char* env = std::getenv("XMBERRY_ASSETS_DIR");
     if (env && *env) return env;
-#ifdef REG_ASSETS_DIR
-    return REG_ASSETS_DIR;
+#ifdef XMBERRY_ASSETS_DIR
+    return XMBERRY_ASSETS_DIR;
 #else
     // Fallback: cwd/assets
     return "assets";

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(regplayer CXX C)
+project(xmberry CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,7 +48,7 @@ add_library(kissfft STATIC
 target_include_directories(kissfft PUBLIC ${CMAKE_SOURCE_DIR}/third_party)
 target_compile_options(kissfft PRIVATE -w)
 
-set(REG_SRC
+set(XMBERRY_SRC
     src/main.cpp
     src/render.cpp
     src/theme.cpp
@@ -82,14 +82,14 @@ set(REG_SRC
     src/stb_image_impl.c
 )
 
-add_executable(regplayer ${REG_SRC})
+add_executable(xmberry ${XMBERRY_SRC})
 
-target_include_directories(regplayer PRIVATE
+target_include_directories(xmberry PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/third_party
 )
 
-target_link_libraries(regplayer PRIVATE
+target_link_libraries(xmberry PRIVATE
     SDL3::SDL3
     SDL3_image::SDL3_image
     SDL3_ttf::SDL3_ttf
@@ -107,13 +107,13 @@ target_link_libraries(regplayer PRIVATE
     m
 )
 
-target_compile_definitions(regplayer PRIVATE
-    REG_ASSETS_DIR="${CMAKE_INSTALL_PREFIX}/share/regplayer/assets"
+target_compile_definitions(xmberry PRIVATE
+    XMBERRY_ASSETS_DIR="${CMAKE_INSTALL_PREFIX}/share/xmberry/assets"
 )
 
-install(TARGETS regplayer RUNTIME DESTINATION bin)
-install(DIRECTORY assets/ DESTINATION share/regplayer/assets)
-install(FILES packaging/regplayer.desktop DESTINATION share/applications)
-install(FILES packaging/regplayer.6       DESTINATION share/man/man6)
-install(FILES assets/icons/music.png      DESTINATION share/icons/hicolor/64x64/apps RENAME regplayer.png)
-install(FILES LICENSE CHANGELOG.md README.md NOTICES.md DESTINATION share/doc/regplayer)
+install(TARGETS xmberry RUNTIME DESTINATION bin)
+install(DIRECTORY assets/ DESTINATION share/xmberry/assets)
+install(FILES packaging/xmberry.desktop DESTINATION share/applications)
+install(FILES packaging/xmberry.6       DESTINATION share/man/man6)
+install(FILES assets/icons/music.png      DESTINATION share/icons/hicolor/64x64/apps RENAME xmberry.png)
+install(FILES LICENSE CHANGELOG.md README.md NOTICES.md DESTINATION share/doc/xmberry)

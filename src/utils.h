@@ -28,8 +28,8 @@ void shuffle(std::vector<std::string>& v);
 template <class T>
 void shuffle_vec(std::vector<T>& v);
 
-std::string config_dir();   // ~/.config/regplayer
-std::string cache_dir();    // ~/.cache/regplayer
+std::string config_dir();   // ~/.config/xmberry
+std::string cache_dir();    // ~/.cache/xmberry
 std::string thumb_dir();    // <cache>/thumbnails
 
 } // namespace utils

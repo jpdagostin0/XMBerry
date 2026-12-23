@@ -1,4 +1,4 @@
-// REG-Player entry point: window, frame loop, event dispatch.
+// XMBerry entry point: window, frame loop, event dispatch.
 #include "common.h"
 #include "assets.h"
 #include "background.h"
@@ -75,7 +75,7 @@ static bool init_window() {
         const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(dpy);
         if (m) { w = m->w; h = m->h; }
     }
-    g_app.window = SDL_CreateWindow("REG-Player", w, h, SDL_WINDOW_FULLSCREEN);
+    g_app.window = SDL_CreateWindow("XMBerry", w, h, SDL_WINDOW_FULLSCREEN);
     if (!g_app.window) {
         std::fprintf(stderr, "Window create failed: %s\n", SDL_GetError());
         return false;
@@ -270,19 +270,19 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--help" || a == "-h") {
             std::printf(
-                "Usage: regplayer [--help] [--version]\n"
+                "Usage: xmberry [--help] [--version]\n"
                 "\n"
                 "XMB-inspired media suite for Linux handhelds.\n"
                 "Scans /userdata/medias by default. Override per-type via Settings.\n"
                 "\n"
-                "Config:  $XDG_CONFIG_HOME/regplayer (default ~/.config/regplayer)\n"
-                "Cache:   $XDG_CACHE_HOME/regplayer  (default ~/.cache/regplayer)\n"
-                "Assets:  $REG_ASSETS_DIR override, otherwise /usr/local/share/regplayer/assets\n"
+                "Config:  $XDG_CONFIG_HOME/xmberry (default ~/.config/xmberry)\n"
+                "Cache:   $XDG_CACHE_HOME/xmberry  (default ~/.cache/xmberry)\n"
+                "Assets:  $XMBERRY_ASSETS_DIR override, otherwise /usr/local/share/xmberry/assets\n"
             );
             return 0;
         }
         if (a == "--version" || a == "-v") {
-            std::printf("regplayer v0.1\n");
+            std::printf("xmberry v0.1\n");
             return 0;
         }
     }

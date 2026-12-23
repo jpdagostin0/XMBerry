@@ -137,7 +137,7 @@ void draw() {
 
     // Header
     Color hc{theme::text.r, theme::text.g, theme::text.b, 0.7f * a};
-    ui::draw_text("REG-Player", 20, 10, assets::fonts.small, hc);
+    ui::draw_text("XMBerry", 20, 10, assets::fonts.small, hc);
 
     if (!music_player::s.playlist.empty()) {
         char buf[64];

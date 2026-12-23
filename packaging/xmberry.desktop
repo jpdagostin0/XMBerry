@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=REG-Player
+Name=XMBerry
 GenericName=Media Suite
 Comment=XMB-inspired media suite for handhelds
-Exec=regplayer
-Icon=regplayer
+Exec=xmberry
+Icon=xmberry
 Terminal=false
 Categories=AudioVideo;Audio;Video;Player;
 Keywords=music;video;photo;chiptune;module;mpv;

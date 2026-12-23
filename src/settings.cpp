@@ -14,11 +14,11 @@ bool show_particles = true;
 int  display_sleep_seconds = 0;
 
 std::vector<Group> groups = {
-    {"quit",            "Quit REG-Player",      "quit"},
+    {"quit",            "Quit XMBerry",      "quit"},
     {"general",         "General Settings",   "option"},
     {"theme_settings",  "Theme Settings",     "theme"},
     {"media_dirs",      "Media Directories",  "folder"},
-    {"about",           "About REG-Player",     "info"},
+    {"about",           "About XMBerry",     "info"},
     {"devtools",        "Dev Tools",          "option"},
 };
 
@@ -44,7 +44,7 @@ std::vector<Option> options = {
     {"clear_history",               "Clear Watch History",            OptType::Action, "general", {}, 0, "", ""},
     {"restore_default_wallpaper",   "Restore Default Wallpaper",      OptType::Action, "general", {}, 0, "", ""},
     {"version",                     "Version",                        OptType::Info,   "about",   {}, 0, "v0.1", ""},
-    {"website",                     "Website",                        OptType::Info,   "about",   {}, 0, "github.com/REG-Linux/REG-Player", ""},
+    {"website",                     "Website",                        OptType::Info,   "about",   {}, 0, "github.com/jpdagostin0/XMBerry", ""},
     {"test_toast_top",              "Test Top Center Toast",          OptType::Action, "devtools",{}, 0, "", ""},
     {"test_toast_bottom",           "Test Bottom Right Toast",        OptType::Action, "devtools",{}, 0, "", ""},
 };

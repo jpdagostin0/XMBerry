@@ -403,7 +403,7 @@ void draw_indexing_popup(const std::string& progress_text, bool final_message) {
     TTF_Font* title_font = assets::fonts.large;
     int tfh = text_height(title_font);
     Color white{1, 1, 1, 1};
-    draw_glow_text("REG-Player", 0, sh * 0.5f - tfh * 0.5f, title_font, white, &accent, sw, "center");
+    draw_glow_text("XMBerry", 0, sh * 0.5f - tfh * 0.5f, title_font, white, &accent, sw, "center");
 
     Color sub{1, 1, 1, 0.75f};
     draw_text("v0.1 Beta", 20, sh - 36, assets::fonts.small, sub);

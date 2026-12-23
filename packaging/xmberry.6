@@ -1,11 +1,11 @@
-.TH REGPLAYER 6 "2026-05-09" "v0.1" "Games"
+.TH XMBERRY 6 "2026-05-09" "v0.1" "Games"
 .SH NAME
-regplayer \- XMB-inspired media suite for Linux handhelds
+xmberry \- XMB-inspired media suite for Linux handhelds
 .SH SYNOPSIS
-.B regplayer
+.B xmberry
 [\fB\-\-help\fR] [\fB\-\-version\fR]
 .SH DESCRIPTION
-.B regplayer
+.B xmberry
 is a media browser and player with an XrossMediaBar-style interface.
 It plays music (mp3, flac, ogg, wav, m4a, plus tracker modules and chiptune
 formats via libxmp/libgme), videos (via embedded libmpv), and photos.
@@ -24,23 +24,23 @@ Show usage and exit.
 Print version and exit.
 .SH FILES
 .TP
-.I $XDG_CONFIG_HOME/regplayer/
+.I $XDG_CONFIG_HOME/xmberry/
 Settings, index, history, watched. Defaults to
-.IR ~/.config/regplayer .
+.IR ~/.config/xmberry .
 .TP
-.I $XDG_CACHE_HOME/regplayer/thumbnails/
+.I $XDG_CACHE_HOME/xmberry/thumbnails/
 Generated photo + album cover thumbnails (PNG, 120px max edge).
 .TP
-.I /usr/local/share/regplayer/assets/
+.I /usr/local/share/xmberry/assets/
 Bundled icons, fonts, default wallpaper.
 .SH ENVIRONMENT
 .TP
-.B REG_ASSETS_DIR
+.B XMBERRY_ASSETS_DIR
 Override assets directory (for development).
 .SH CONTROLS
 Gamepad mapped via SDL3 directly. See on-screen help (X on XMB root).
 .SH AUTHOR
-REG-Player contributors. Derivative of XMPlayer by Atalay G\(:org\(:un.
+XMBerry is a fork of REG-Player (REG-Linux). Derivative of XMPlayer by Atalay G\(:org\(:un.
 .SH SEE ALSO
 .BR mpv (1),
 .BR alsamixer (1)
